@@ -176,4 +176,85 @@
 
 ---
 
+### T1.2.3 — Settings（pydantic-settings）+ 单测（完成日期 2026-06-02）
+
+- **Task ID:** T1.2.3
+- **Epic / Feature:** E1 / F1.2
+- **行数:** 246 行（含测试，符合 ~200 预算）
+  - 生产代码：81 行（qs/commons/config.py）
+  - 测试代码：165 行（tests/unit/commons/test_config.py，12 个测试）
+  - Spec：129 行（不计入代码总量）
+- **测试覆盖率:** 100%（15/15 statements）
+- **关键产出:**
+  - 实现 `Settings(BaseSettings)` 配置类，4 个配置项：data_dir / log_dir / timezone / log_level
+  - 优先级：显式传参 > 环境变量（QS_ 前缀）> TOML 文件（qs.toml）> 默认值
+  - 注册 `TomlConfigSettingsSource`（pydantic-settings 2.14 要求显式注册）
+- **遇到的偏差 / 决策变更:**
+  - 偏差 1：pydantic-settings 2.14 没有 `DefaultSettingsSource`——从 import 和 `settings_customise_sources` 返回值中移除
+  - 偏差 2：`toml_file` 不能作为构造参数传入（pydantic 视为 extra field 并拒绝）——测试改为 `monkeypatch.chdir(tmp_path)` 配合 `qs.toml` 文件
+  - 偏差 3：mypy override 检查——`settings_customise_sources` 参数类型需用 `PydanticBaseSettingsSource` 而非具体子类
+- **关联文件:**
+  - 新增：`qs/commons/config.py`
+  - 新增：`tests/unit/commons/test_config.py`
+  - 新增：`qs/specs/T1.2.3-spec.md`
+- **质量检查:**
+  - ruff check ✅ / ruff format ✅ / mypy qs/ ✅（18 source files）
+  - pytest 全仓 ✅（82 个测试）
+  - 覆盖率 100% / 单文件 81 行
+
+---
+
+### T1.2.4 — 共享类型（Money、Percentage、Symbol、Lots）（完成日期 2026-06-02）
+
+- **Task ID:** T1.2.4
+- **Epic / Feature:** E1 / F1.2
+- **行数:** 220 行（含测试，符合 ~200 预算）
+  - 生产代码：86 行（qs/commons/types.py）
+  - 测试代码：134 行（tests/unit/commons/test_types.py，18 个测试）
+  - Spec：95 行
+- **测试覆盖率:** 100%（37/37）
+- **关键产出:**
+  - `Symbol = NewType("Symbol", str)` — 标的代码
+  - `Percentage = NewType("Percentage", float)` — 百分比
+  - `Lots` frozen dataclass — 手数（1手=100股，RULE-001），含 `shares` 属性
+  - `Money` frozen dataclass — 金额，含 `+` / `-` / `*` 运算，非负校验
+- **遇到的偏差 / 决策变更:** 无重大偏差
+- **关联文件:**
+  - 新增：`qs/commons/types.py`
+  - 新增：`tests/unit/commons/test_types.py`
+  - 新增：`qs/specs/T1.2.4-spec.md`
+- **质量检查:**
+  - ruff ✅ / format ✅ / mypy ✅（19 source files）
+  - pytest 全仓 ✅（100 个测试——首次破百）
+  - 覆盖率 100% / 单文件 86 行
+
+---
+
+### T1.3.1 — pytest 配置 + conftest.py + pytest-cov（完成日期 2026-06-02）
+
+- **Task ID:** T1.3.1
+- **行数:** 71 行（纯配置/测试，无生产代码）
+- **测试:** 104 个全绿（含新增 4 个配置验证测试）
+- **关键产出:**
+  - pyproject.toml 追加 [tool.pytest.ini_options] / [tool.coverage.run] / [tool.coverage.report]
+  - 创建 tests/conftest.py（project_root / tmp_data_dir fixture）
+  - 创建 tests/unit/conftest.py
+  - 覆盖率门槛 fail_under=75 生效（实际 100%）
+- **质量:** ruff ✅ / mypy ✅ / pytest ✅
+
+---
+
+### T1.3.2 — import-linter 配置（完成日期 2026-06-02）
+
+- **Task ID:** T1.3.2
+- **行数:** 67 行（配置 + 测试，无新增生产代码）
+- **关键产出:**
+  - pyproject.toml 追加 [tool.importlinter] + 8 个 forbidden contracts
+  - 覆盖 architecture.md §5 全部依赖规则
+  - `lint-imports` 命令 8/8 KEPT
+  - 新增 tests/unit/test_import_lint_config.py（4 个配置验证测试）
+- **质量:** ruff ✅ / mypy ✅ / pytest ✅（108 个）
+
+---
+
 **最后更新：** 2026-06-02

@@ -7,25 +7,15 @@
 
 ## 当前任务
 
-✅ **T1.2.1 已完成**（2026-06-02）
+🎉 **Sprint 1 完成！**（2026-06-02）
 
 ---
 
-## 待启动任务（Sprint 1 下一个）
+## 待启动任务
 
-### T1.2.3 — Settings（pydantic-settings）+ 单测
+**Sprint 2** — 数据层（Epic 2）：T2.1.1 MarketData + T2.2.* 存储层
 
-| 项 | 内容 |
-|---|---|
-| **Task ID** | T1.2.3 |
-| **Epic** | E1（项目基础设施） |
-| **Feature** | F1.2（横切关注点 commons） |
-| **行数估算** | ~200 行 |
-| **依赖** | T1.1.2 ✅ |
-| **优先级** | P0 |
-| **来源** | roadmap.md §2 / architecture.md §3.10 / DEC-029 |
-
-**目标：** 在 `qs/commons/config.py` 实现 `Settings` 类，基于 pydantic-settings；能从 TOML 配置文件 + 环境变量加载配置，CLI 参数可覆盖。
+等待用户确认后进入 Sprint 2。
 
 
 ---
