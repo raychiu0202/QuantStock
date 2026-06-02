@@ -339,4 +339,89 @@
 
 ---
 
+### T2.3.1 — DataFeed 抽象 + ParquetDataFeed + 单测（完成日期 2026-06-02）
+
+- **Task ID:** T2.3.1
+- **Epic / Feature:** E2 / F2.3
+- **行数:** 275 行（含测试，符合 ~400 预算）
+  - 生产代码：~120 行（qs/market/feed.py）
+  - 测试代码：~155 行（tests/unit/market/test_feed.py，11 个测试）
+- **测试覆盖率:** 100%
+- **关键产出:**
+  - `DataFeed` ABC：迭代器接口 `__iter__ → Iterator[MarketData]`
+  - `ParquetDataFeed`：从 Parquet 读取，支持前复权（D4）和停牌过滤（D3）
+  - 前复权算法：`adjusted_price = raw_price * factor / latest_factor`
+  - adjust_factor 列缺失时自动 fallback 到 factor=1.0
+  - mypy strict 模式通过
+- **关联文件:**
+  - 新增：`qs/market/feed.py`
+  - 新增：`tests/unit/market/test_feed.py`
+  - 新增：`qs/specs/T2.3.1-spec.md`
+
+---
+
+### T2.3.2 — AkshareDataLoader（下载 + 复权因子 + 校验 + 存储）+ 单测（完成日期 2026-06-02）
+
+- **Task ID:** T2.3.2
+- **Epic / Feature:** E2 / F2.3
+- **行数:** 260 行（含测试，符合 ~350 预算）
+  - 生产代码：~100 行（qs/market/loaders/akshare_loader.py）
+  - 测试代码：~160 行（tests/unit/market/test_akshare_loader.py，9 个测试）
+- **测试覆盖率:** 100%
+- **关键产出:**
+  - `AkshareDataLoader` 类：download + download_and_store
+  - akshare 中文列名 → 英文映射
+  - 复权因子 = hfq_close / raw_close
+  - 网络错误统一包装为 RuntimeError
+  - 下载后 DataValidator 校验，失败抛 ValueError
+  - akshare 无 type stubs：`# type: ignore[import-untyped]`
+- **关联文件:**
+  - 新增：`qs/market/loaders/akshare_loader.py`
+  - 新增：`tests/unit/market/test_akshare_loader.py`
+  - 新增：`qs/specs/T2.3.2-spec.md`
+
+---
+
+### T3.1.1 — Position + Trade + 单测（完成日期 2026-06-02）
+
+- **Task ID:** T3.1.1
+- **Epic / Feature:** E3 / F3.1
+- **行数:** 290 行（含测试，符合 ~350 预算）
+  - 生产代码：~120 行（qs/portfolio/trade.py + position.py）
+  - 测试代码：~170 行（tests/unit/portfolio/test_position.py，17 个测试）
+- **测试覆盖率:** 100%
+- **关键产出:**
+  - `Trade` frozen dataclass：order_id/timestamp/symbol/side/price/quantity/commission/stamp_duty
+  - `Position` 可变 dataclass：apply_trade/update_market_price/market_value/unrealized_pnl
+  - R1（100 整数倍）和 R6（不允许做空）校验
+  - 买入：avg_cost 含佣金加权；卖出：realized_pnl 含费用扣减
+- **关联文件:**
+  - 新增：`qs/portfolio/trade.py`
+  - 新增：`qs/portfolio/position.py`
+  - 新增：`tests/unit/portfolio/test_position.py`
+  - 新增：`qs/specs/T3.1.1-spec.md`
+
+---
+
+### T3.1.2 — EquitySnapshot + Portfolio（聚合根）+ 单测（完成日期 2026-06-02）
+
+- **Task ID:** T3.1.2
+- **Epic / Feature:** E3 / F3.1
+- **行数:** 320 行（含测试，符合 ~400 预算）
+  - 生产代码：~140 行（qs/portfolio/snapshot.py + portfolio.py）
+  - 测试代码：~180 行（tests/unit/portfolio/test_portfolio.py，18 个测试）
+- **测试覆盖率:** 100%
+- **关键产出:**
+  - `EquitySnapshot` frozen dataclass：timestamp/cash/position_value/total_equity/unrealized_pnl/realized_pnl
+  - `Portfolio` 聚合根：apply_trade/update_market_price/snapshot/current_equity/total_pnl/drawdown
+  - drawdown 维护 peak_equity 追踪
+  - Phase 1 单品种，positions dict 设计兼容多品种扩展
+- **关联文件:**
+  - 新增：`qs/portfolio/snapshot.py`
+  - 新增：`qs/portfolio/portfolio.py`
+  - 新增：`tests/unit/portfolio/test_portfolio.py`
+  - 新增：`qs/specs/T3.1.2-spec.md`
+
+---
+
 **最后更新：** 2026-06-02
