@@ -318,4 +318,25 @@
 
 ---
 
+### T2.2.3 — DataValidator（数据完整性校验）+ 单测（完成日期 2026-06-02）
+
+- **Task ID:** T2.2.3
+- **Epic / Feature:** E2 / F2.2
+- **行数:** 285 行（含测试，符合 ~250 预算）
+  - 生产代码：~150 行（qs/storage/validator.py）
+  - 测试代码：~135 行（tests/unit/storage/test_validator.py，20 个测试）
+- **测试覆盖率:** 100%
+- **关键产出:**
+  - `ValidationIssue` frozen dataclass: rule/message/rows
+  - `ValidationResult` frozen dataclass: is_valid/issues
+  - `DataValidator` 类：5 条规则（缺列/空值/价格一致性/非负/缺日）
+  - 缺日检测：间隔 > 3 天报告（简单策略，精确日历待 akshare 引入后升级）
+  - 多问题同时返回，不因首个错误中断
+- **关联文件:**
+  - 新增：`qs/storage/validator.py`
+  - 新增：`tests/unit/storage/test_validator.py`
+  - 新增：`qs/specs/T2.2.3-spec.md`
+
+---
+
 **最后更新：** 2026-06-02
