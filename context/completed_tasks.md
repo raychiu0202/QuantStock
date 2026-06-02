@@ -145,4 +145,35 @@
 
 ---
 
+### T1.2.2 — loguru 包装的 get_logger() + 单测（完成日期 2026-06-02）
+
+- **Task ID:** T1.2.2
+- **Epic / Feature:** E1（项目基础设施）/ F1.2（横切关注点 commons）
+- **行数:** 313 行（含测试，超预算 +108%——同 T1.2.1 模式：docstring 与测试断言投入）
+  - 生产代码：90 行（qs/commons/logging.py）
+  - 测试代码：223 行（tests/unit/commons/test_logging.py，13 个测试）
+  - Spec：185 行（不计入代码总量）
+- **测试覆盖率:** 100%（17/17 statements）
+- **关键产出:**
+  - 实现 `get_logger(name, *, log_dir=None)` 日志工厂
+  - 基于 `loguru.logger.bind(name=name)` 创建带独立 sink 的子 logger
+  - 控制台 sink：stderr，INFO+，彩色格式，含 `[name]` 标签
+  - 文件 sink：`{log_dir}/{name}.log`，DEBUG+，按日轮转，保留 30 天，UTF-8
+  - 默认路径 `~/.qs/logs/`（跨平台，architecture §10）
+  - `log_dir` 不存在时自动 `mkdir(parents=True)`
+- **遇到的偏差 / 决策变更:**
+  - 偏差 1：loguru 不导出 `Logger` 类——测试中用 `type(logger)` 动态获取类型
+  - 偏差 2：mypy 不认可 `type(logger)` / `loguru._logger.Logger` 作为返回类型注解——commons 非严格模式，省略返回类型注解（函数签名其余参数已完整注解）
+  - 偏差 3：ruff 报 E402（import 中间有赋值语句）——重构为 import 全部在前，`LoggerType = type(...)` 放在 import 之后
+- **关联文件:**
+  - 新增：`qs/commons/logging.py`
+  - 新增：`tests/unit/commons/test_logging.py`
+  - 新增：`qs/specs/T1.2.2-spec.md`
+- **质量检查:**
+  - ruff check ✅ / ruff format ✅ / mypy qs/ ✅（17 source files）
+  - pytest 全仓 ✅（70 个测试）
+  - 覆盖率 100% / 单文件 90 行 < 500 / 单函数 ~25 行 < 50
+
+---
+
 **最后更新：** 2026-06-02

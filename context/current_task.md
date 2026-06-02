@@ -13,24 +13,19 @@
 
 ## 待启动任务（Sprint 1 下一个）
 
-### T1.2.2 — loguru 包装的 get_logger() + 单测
+### T1.2.3 — Settings（pydantic-settings）+ 单测
 
 | 项 | 内容 |
 |---|---|
-| **Task ID** | T1.2.2 |
+| **Task ID** | T1.2.3 |
 | **Epic** | E1（项目基础设施） |
 | **Feature** | F1.2（横切关注点 commons） |
-| **行数估算** | ~150 行 |
+| **行数估算** | ~200 行 |
 | **依赖** | T1.1.2 ✅ |
 | **优先级** | P0 |
-| **来源** | roadmap.md §2 / architecture.md §3.10 / DEC-030 |
+| **来源** | roadmap.md §2 / architecture.md §3.10 / DEC-029 |
 
-**目标：** 在 `qs/commons/logging.py` 实现 `get_logger(name)` 工厂，基于 loguru；同时输出到控制台（INFO+）和文件（DEBUG+，按日轮转）。
-
-**关键约束：**
-- DEC-030：日志同时输出到控制台（INFO+）和文件（DEBUG+），按日轮转
-- commons 不可依赖任何业务模块
-- 跨平台日志路径：用 `pathlib.Path` + `Path.home() / ".qs" / "logs"`
+**目标：** 在 `qs/commons/config.py` 实现 `Settings` 类，基于 pydantic-settings；能从 TOML 配置文件 + 环境变量加载配置，CLI 参数可覆盖。
 
 
 ---

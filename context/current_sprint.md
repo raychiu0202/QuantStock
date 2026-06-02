@@ -44,7 +44,7 @@
 | T1.1.2 | 创建 qs/ 包结构与 `__init__.py` | ~30 | ✅ 完成（2026-06-02） |
 | T1.1.3 | 配置 ruff + mypy + pre-commit | ~80 | ✅ 完成（2026-06-02） |
 | T1.2.1 | Clock 抽象 + 实现 + 单测 | ~250 | ✅ 完成（2026-06-02） |
-| T1.2.2 | loguru 包装的 get_logger() + 单测 | ~150 | ⏸️ 待开始 |
+| T1.2.2 | loguru 包装的 get_logger() + 单测 | ~150 | ✅ 完成（2026-06-02） |
 | T1.2.3 | Settings（pydantic-settings）+ 单测 | ~200 | ⏸️ 待开始 |
 | T1.2.4 | 共享类型（Money、Percentage 等） | ~200 | ⏸️ 待开始 |
 | T1.3.1 | pytest 配置 + conftest.py + cov | ~100 | ⏸️ 待开始 |
@@ -52,7 +52,7 @@
 
 **Sprint 1 目标：** 项目骨架 + commons 完成；`pytest` 跑通空测试、`ruff check` 通过、`lint-imports` 通过。
 
-**Sprint 1 进度：** 4/9（44%）
+**Sprint 1 进度：** 5/9（56%）
 
 ---
 
