@@ -1,0 +1,951 @@
+# architecture.md — 架构设计文档
+# 阶段：第四阶段 - 架构设计
+# 状态：等待用户确认
+
+> 本文档把领域模型"落到"具体的 Python 包结构上：定义模块、模块边界、调用规则、目录组织。
+> 不写代码，但写"代码长什么样、放在哪里、怎么互相调用"。
+> 完成后**停止**，等待用户确认后再进入第五阶段（开发路线图）。
+
+---
+
+## 0. 名词速查表（架构相关）
+
+| 名词 | 大白话解释 |
+|---|---|
+| **架构（Architecture）** | 系统的高层结构——分成几块、各块怎么连接。类似"房子的户型图"。 |
+| **模块（Module / Package）** | 一组功能相近、改动原因相近的代码集合。Python 里通常对应一个目录。 |
+| **分层架构（Layered Architecture）** | 把代码按"职责"分几层：底层是基础设施，中层是领域核心，上层是应用。**上层可以调用下层，下层不能调上层**。 |
+| **DDD（Domain-Driven Design，领域驱动设计）** | 一种设计思想：把"业务概念"放在最中心，外围都是为它服务的。本项目的"业务概念"就是 MarketData / Order / Position 这些。 |
+| **依赖倒置（Dependency Inversion）** | 高层模块不直接依赖低层模块，二者都依赖"接口"。比如 Strategy 不直接依赖 SimulatedBroker，而是依赖 Broker 接口。**这样以后换实盘 Broker，Strategy 代码不用改。** |
+| **六边形架构 / 端口适配器（Hexagonal）** | DDD 的一种落地方式：核心业务定义"端口"（接口），外部系统实现"适配器"。本项目借鉴这种思想。 |
+| **API（Application Programming Interface）** | 模块对外暴露的"使用说明书"——别人只能用我公开的这些东西，不能动我内部。 |
+| **循环依赖** | A 用 B、B 用 A。**绝对禁止**，会导致无法测试、无法独立修改。 |
+| **`__init__.py`** | Python 标记"这个目录是一个包"的文件；同时也用来对外暴露包的公共 API。 |
+| **PoC（Proof of Concept）** | 概念验证——一个最小可运行的例子。 |
+| **依赖注入（Dependency Injection）** | 一个对象不自己 new 它需要的东西，而是从外面接收。比如 Engine 不自己 new Broker，而是接收构造参数 `engine = Engine(broker=...)`。**便于测试时换成 mock。** |
+
+---
+
+## 1. 架构总览
+
+### 1.1 设计原则（优先级从高到低）
+
+| # | 原则 | 在本项目怎么体现 |
+|---|---|---|
+| **P1** | **简单优先（大道至简）** | 不引入消息队列、不引入数据库、不引入 ORM、不引入 Web 框架 |
+| **P2** | **DDD：领域核心纯净** | `domain/` 目录不依赖任何外部库（除 pandas/numpy/pydantic 这类工具库） |
+| **P3** | **依赖倒置** | 领域核心定义接口，基础设施实现接口 |
+| **P4** | **单一职责** | 一个模块只做一件事，一个类只做一件事 |
+| **P5** | **可测试性** | 任何类都可以脱离文件/网络/数据库独立测试 |
+| **P6** | **AI 友好** | 单文件 < 500 行；命名见名知意；模块边界清晰 |
+| **P7** | **回测与实盘统一** | Strategy / RiskManager / Portfolio 等核心组件对回测与实盘完全无感 |
+
+### 1.2 三层架构（受六边形架构启发）
+
+```
+                    ┌─────────────────────────────────────┐
+   应用层            │  CLI / Jupyter Notebook             │   ← 用户直接接触
+   (Application)     │  Application Services              │
+                    └─────────────────────────────────────┘
+                                    │ 调用
+                                    ▼
+                    ┌─────────────────────────────────────┐
+   领域层            │  Domain Core (纯净)                │   ← 业务核心
+   (Domain)         │  MarketData / Order / Position /   │
+                    │  Strategy / BacktestEngine ...     │
+                    └─────────────────────────────────────┘
+                                    │ 依赖接口
+                                    ▼
+                    ┌─────────────────────────────────────┐
+   基础设施层        │  Adapters (实现接口)                │   ← 跟外部世界打交道
+   (Infrastructure) │  AkshareDataLoader / ParquetStore │
+                    │  SimulatedBroker / QuantStatsReporter│
+                    │  LoguruLogger / SystemClock        │
+                    └─────────────────────────────────────┘
+```
+
+**规则：**
+- ✅ 上层调用下层
+- ✅ 领域层定义接口，基础设施层实现
+- ❌ 下层不能调上层
+- ❌ 领域层不能 import 基础设施层（违反就触发循环依赖或污染）
+
+---
+
+## 2. 模块划分（9 个一级模块）
+
+> 治理文档要求划分为 9 个模块：market / strategy / execution / broker / portfolio / risk / backtest / storage / reporting。
+> 本项目实际拆分为 **10 个**（拆出 `commons` 工具集），原因在下方说明。
+
+| # | 模块 | 一句话职责 | Phase 1 必做 |
+|---|---|---|---|
+| 1 | **`market`** | 行情数据：下载、加载、表达 | ✅ |
+| 2 | **`storage`** | 数据持久化：Parquet 文件读写 | ✅ |
+| 3 | **`strategy`** | 策略基类 + 内置策略 + 指标 | ✅ |
+| 4 | **`execution`** | 应用层服务：把所有组件串起来跑一次回测 | ✅ |
+| 5 | **`broker`** | 撮合器：接收订单、模拟/真实成交 | ✅（仅模拟） |
+| 6 | **`portfolio`** | 账户总账：现金、持仓、权益 | ✅ |
+| 7 | **`risk`** | 风控：信号 → 订单的安检 | ✅ |
+| 8 | **`backtest`** | 回测引擎：事件循环驱动 | ✅ |
+| 9 | **`reporting`** | 绩效报告：QuantStats 集成 | ✅ |
+| 10 | **`commons`** | 横切关注点：Clock / Logger / Config / 类型定义 | ✅ |
+
+> **为什么多了 `commons`？** 治理文档列的 9 个都是"业务模块"，但任何项目都需要一些"工具型"代码（时钟、日志、配置、共享类型）。把这些散在各模块里会造成重复，集中放在 `commons` 里更清晰。**单一职责**的体现。
+
+---
+
+## 3. 模块详细定义
+
+> 每个模块的卡片包含：**职责 / 对外 API（公开类与函数）/ 依赖（可以 import 谁）/ 不做的事 / 目录结构 / Phase 1 关键文件**。
+
+### 3.1 `market` — 行情数据
+
+**职责：** 表达"市场上的一根 K 线"，从 akshare 下载，从本地加载。
+
+**对外 API：**
+```python
+from qs.market import MarketData, DataFeed, AkshareDataLoader, Timeframe
+```
+
+| 公开符号 | 说明 |
+|---|---|
+| `MarketData` | 不可变 K 线对象（frozen dataclass） |
+| `Timeframe` | 枚举：`Day` / `Week` |
+| `DataFeed` | 抽象基类，迭代器接口 |
+| `ParquetDataFeed` | 从 Parquet 文件读取的实现 |
+| `AkshareDataLoader` | 从 akshare 下载原始数据 + 复权因子 |
+
+**依赖规则：**
+- ✅ 可依赖：`commons`、`storage`（用于读 Parquet）
+- ❌ 不可依赖：`strategy` / `portfolio` / `broker` / `backtest`
+
+**不做的事：**
+- ❌ 不做策略决策
+- ❌ 不做指标计算
+- ❌ 不下载期货数据（Phase 1 仅股票 + ETF）
+
+**目录结构：**
+```
+qs/market/
+├── __init__.py              # 公开 API
+├── types.py                 # MarketData, Timeframe
+├── feed.py                  # DataFeed 抽象 + ParquetDataFeed
+└── loaders/
+    ├── __init__.py
+    └── akshare_loader.py    # AkshareDataLoader
+```
+
+---
+
+### 3.2 `storage` — 持久化
+
+**职责：** Parquet 文件读写、目录约定、数据校验。
+
+**对外 API：**
+```python
+from qs.storage import ParquetStore, DataValidator
+```
+
+| 公开符号 | 说明 |
+|---|---|
+| `ParquetStore` | 写入/读取 Parquet 文件，封装 pyarrow |
+| `DataValidator` | 数据完整性校验（空值、价格异常、缺日） |
+| `StoragePath` | 路径约定工具类（统一目录结构） |
+
+**依赖规则：**
+- ✅ 可依赖：`commons`
+- ❌ 不可依赖：任何业务模块
+
+**不做的事：**
+- ❌ 不做策略相关的事
+- ❌ 不做数据库（Phase 1 不需要）
+
+**目录结构：**
+```
+qs/storage/
+├── __init__.py
+├── parquet_store.py         # ParquetStore
+├── validator.py             # DataValidator
+└── paths.py                 # StoragePath 路径约定
+```
+
+---
+
+### 3.3 `strategy` — 策略与指标
+
+**职责：** 策略基类 + 内置技术指标 + 演示策略。
+
+**对外 API：**
+```python
+from qs.strategy import Strategy, Indicator
+from qs.strategy.indicators import SMA, EMA, RSI, MACD
+from qs.strategy.builtin import MACrossStrategy
+```
+
+| 公开符号 | 说明 |
+|---|---|
+| `Strategy` | 抽象基类，用户继承它写策略 |
+| `Indicator` | 抽象基类，所有指标继承它 |
+| `SMA / EMA / RSI / MACD` | Phase 1 内置指标 |
+| `MACrossStrategy` | 演示策略（双均线交叉） |
+
+**依赖规则：**
+- ✅ 可依赖：`commons`、`market`（读 MarketData）、`portfolio`（只读 PortfolioView）
+- ❌ 不可依赖：`broker` / `execution` / `backtest` / `risk`
+
+**不做的事：**
+- ❌ 不直接调用 Broker（必须通过 Signal 出去）
+- ❌ 不修改 Portfolio（只能读 PortfolioView）
+- ❌ 不读文件（数据由 DataFeed 注入）
+
+**目录结构：**
+```
+qs/strategy/
+├── __init__.py
+├── base.py                  # Strategy 抽象基类
+├── indicators/
+│   ├── __init__.py
+│   ├── base.py              # Indicator 抽象基类
+│   ├── sma.py
+│   ├── ema.py
+│   ├── rsi.py
+│   └── macd.py
+└── builtin/
+    ├── __init__.py
+    └── ma_cross.py          # MACrossStrategy
+```
+
+---
+
+### 3.4 `portfolio` — 账户总账
+
+**职责：** 现金、持仓、权益快照、交易日志。
+
+**对外 API：**
+```python
+from qs.portfolio import Portfolio, Position, PortfolioView, EquitySnapshot
+```
+
+| 公开符号 | 说明 |
+|---|---|
+| `Portfolio` | 账户聚合根（现金 + 多个 Position） |
+| `Position` | 单标的持仓 |
+| `PortfolioView` | 只读视图（给策略用） |
+| `EquitySnapshot` | 某时刻的权益快照 |
+
+**依赖规则：**
+- ✅ 可依赖：`commons`、`market`（用 symbol 标识）
+- ❌ 不可依赖：`strategy` / `broker` / `risk` / `backtest` / `execution`
+
+**不做的事：**
+- ❌ 不做决策（Strategy 的事）
+- ❌ 不算绩效指标（Reporter 的事）
+- ❌ 不持久化自己（Phase 1 内存对象即可）
+
+**目录结构：**
+```
+qs/portfolio/
+├── __init__.py
+├── position.py              # Position
+├── portfolio.py             # Portfolio 聚合根
+├── view.py                  # PortfolioView 只读视图
+└── snapshot.py              # EquitySnapshot
+```
+
+---
+
+### 3.5 `broker` — 撮合器
+
+**职责：** 接收订单、模拟（或真实）成交、回报 Trade。
+
+**对外 API：**
+```python
+from qs.broker import Broker, SimulatedBroker, SlippageModel
+```
+
+| 公开符号 | 说明 |
+|---|---|
+| `Broker` | 抽象基类（Protocol） |
+| `SimulatedBroker` | Phase 1 唯一实现：用收盘价 + 滑点模拟 |
+| `SlippageModel` | 抽象基类；`FixedSlippage(0.001)` 是默认实现 |
+
+**依赖规则：**
+- ✅ 可依赖：`commons`、`market`（取价格）、`portfolio`（理论上不该改 portfolio，只产 Trade）
+- ❌ 不可依赖：`strategy` / `risk` / `backtest` / `execution`
+
+**不做的事：**
+- ❌ 不做风控（RiskManager 的事）
+- ❌ 不直接改 Position（产出 Trade，由 Portfolio 自己应用）
+
+**目录结构：**
+```
+qs/broker/
+├── __init__.py
+├── base.py                  # Broker 抽象基类
+├── simulated.py             # SimulatedBroker
+├── slippage.py              # SlippageModel + FixedSlippage
+└── fees.py                  # 佣金、印花税模型
+```
+
+---
+
+### 3.6 `risk` — 风控
+
+**职责：** Signal → Order 之间的安检。
+
+**对外 API：**
+```python
+from qs.risk import RiskManager, BasicRiskManager, RiskRules
+```
+
+| 公开符号 | 说明 |
+|---|---|
+| `RiskManager` | 抽象基类 |
+| `BasicRiskManager` | Phase 1 实现：含 5 条基础规则 |
+| `RiskRules` | 规则配置 dataclass（仓位上限、单日止损、最大回撤等） |
+
+**依赖规则：**
+- ✅ 可依赖：`commons`、`market`、`portfolio`（读当前状态做检查）
+- ❌ 不可依赖：`strategy` / `broker` / `backtest` / `execution`
+
+**不做的事：**
+- ❌ 不自己改仓位（拒绝就返回 None，不强制平仓——强制平仓是策略自己写或 Phase 2 加）
+
+**目录结构：**
+```
+qs/risk/
+├── __init__.py
+├── base.py                  # RiskManager 抽象
+├── basic.py                 # BasicRiskManager
+└── rules.py                 # RiskRules 配置
+```
+
+---
+
+### 3.7 `backtest` — 回测引擎
+
+**职责：** 事件循环：按时间顺序推进 Bar，协调所有组件。
+
+**对外 API：**
+```python
+from qs.backtest import BacktestEngine, BacktestConfig, BacktestResult
+```
+
+| 公开符号 | 说明 |
+|---|---|
+| `BacktestEngine` | 主引擎；`run()` / `step()` |
+| `BacktestConfig` | 配置：data_feed、strategy、risk_manager、broker、portfolio、clock |
+| `BacktestResult` | 结果容器：portfolio、报告路径、元数据 |
+
+**依赖规则：**
+- ✅ 可依赖：所有领域模块（`market` / `strategy` / `portfolio` / `broker` / `risk` / `commons`）
+- ❌ 不可依赖：`execution`（execution 调 backtest，不是反过来）、`reporting`（引擎只产 BacktestResult，报告由 execution 调 reporting）
+
+**不做的事：**
+- ❌ 不做决策、不做撮合、不做风控——**只协调**
+
+**目录结构：**
+```
+qs/backtest/
+├── __init__.py
+├── engine.py                # BacktestEngine
+├── config.py                # BacktestConfig
+└── result.py                # BacktestResult
+```
+
+---
+
+### 3.8 `reporting` — 绩效报告
+
+**职责：** 把 BacktestResult 转成 HTML + CSV。
+
+**对外 API：**
+```python
+from qs.reporting import Reporter, QuantStatsReporter
+```
+
+| 公开符号 | 说明 |
+|---|---|
+| `Reporter` | 抽象基类 |
+| `QuantStatsReporter` | 基于 QuantStats 的实现 |
+
+**依赖规则：**
+- ✅ 可依赖：`commons`、`portfolio`（读权益曲线和交易日志）、`storage`（写报告文件）
+- ❌ 不可依赖：策略 / 引擎 / 风控 / Broker
+
+**不做的事：**
+- ❌ 不算指标（QuantStats 算）
+- ❌ 不做可视化（QuantStats 出图）
+
+**目录结构：**
+```
+qs/reporting/
+├── __init__.py
+├── base.py                  # Reporter 抽象
+├── quantstats_reporter.py   # QuantStatsReporter
+└── formatters.py            # CSV 输出格式化器
+```
+
+---
+
+### 3.9 `execution` — 应用层服务
+
+**职责：** 用户入口。把所有组件装配起来，跑一次完整的回测流程。CLI 与 Notebook 都通过它。
+
+**对外 API：**
+```python
+from qs.execution import run_backtest, BacktestRunner
+```
+
+| 公开符号 | 说明 |
+|---|---|
+| `run_backtest(...)` | 一站式函数：参数 → 组件装配 → 引擎跑 → 出报告 |
+| `BacktestRunner` | 流式构建器（Builder 模式），便于 Notebook 调参 |
+| `cli` 子包 | 命令行入口（python -m qs ...） |
+
+**依赖规则：**
+- ✅ 可依赖：**所有模块**（这是它的工作——组装）
+- ❌ 任何模块都不能反过来依赖它
+
+**不做的事：**
+- ❌ 不实现业务逻辑（只组装）
+- ❌ 不算指标、不做撮合
+
+**目录结构：**
+```
+qs/execution/
+├── __init__.py
+├── runner.py                # run_backtest + BacktestRunner
+└── cli/
+    ├── __init__.py
+    ├── main.py              # CLI 入口
+    ├── download_cmd.py      # qs download ...
+    └── backtest_cmd.py      # qs run-backtest ...
+```
+
+---
+
+### 3.10 `commons` — 横切关注点
+
+**职责：** 工具型代码：Clock、Logger、Config、共享类型（Money、Percentage 等）。
+
+**对外 API：**
+```python
+from qs.commons import Clock, SystemClock, SimulatedClock, get_logger, Settings
+```
+
+| 公开符号 | 说明 |
+|---|---|
+| `Clock` | 抽象基类 |
+| `SystemClock` | 真实时钟（实盘用） |
+| `SimulatedClock` | 模拟时钟（回测用） |
+| `get_logger(name)` | 日志工厂（基于 loguru） |
+| `Settings` | 全局配置（基于 pydantic-settings） |
+
+**依赖规则：**
+- ✅ 可依赖：标准库、loguru、pydantic
+- ❌ 不可依赖：任何业务模块
+
+**目录结构：**
+```
+qs/commons/
+├── __init__.py
+├── clock.py                 # Clock + 实现
+├── logging.py               # get_logger
+├── config.py                # Settings
+└── types.py                 # Money, Percentage, Symbol 等共享类型
+```
+
+---
+
+## 4. 完整目录结构
+
+```
+quantitative/                          # 项目根目录
+├── pyproject.toml                     # 项目元信息（替代 setup.py）
+├── requirements.txt                   # pip 依赖锁定（Phase 1 决策）
+├── requirements-dev.txt               # 开发依赖（pytest, ruff, mypy 等）
+├── README.md                          # 入门文档
+├── Makefile                           # make dev / make test 等便捷命令
+│
+├── docs/                              # 设计文档（第五阶段会扩展）
+│   ├── vision.md                      ⏳ Phase 6
+│   ├── prd.md                         ✅
+│   ├── domain_model.md                ✅
+│   ├── architecture.md                ✅ (本文件)
+│   └── roadmap.md                     ⏳ Phase 5
+│
+├── context/                           # 工作上下文（Phase 6 建立）
+│   ├── current_task.md                ⏳
+│   ├── current_sprint.md              ⏳
+│   ├── decision_log.md                ⏳
+│   └── completed_tasks.md             ⏳
+│
+├── data/                              # 数据存储（git ignore）
+│   ├── raw/                           # akshare 原始下载（不复权）
+│   ├── adjusted/                      # 复权后的 Parquet
+│   └── reports/                       # 回测报告输出
+│
+├── qs/                                # 主包（所有代码在这里）
+│   ├── __init__.py                    # 暴露版本号和顶层 API
+│   ├── __main__.py                    # python -m qs ... 入口
+│   │
+│   ├── commons/                       # 横切关注点
+│   │   ├── __init__.py
+│   │   ├── clock.py
+│   │   ├── logging.py
+│   │   ├── config.py
+│   │   └── types.py
+│   │
+│   ├── market/                        # 行情数据
+│   │   ├── __init__.py
+│   │   ├── types.py                   # MarketData, Timeframe
+│   │   ├── feed.py                    # DataFeed + ParquetDataFeed
+│   │   └── loaders/
+│   │       ├── __init__.py
+│   │       └── akshare_loader.py
+│   │
+│   ├── storage/                       # 持久化
+│   │   ├── __init__.py
+│   │   ├── parquet_store.py
+│   │   ├── validator.py
+│   │   └── paths.py
+│   │
+│   ├── strategy/                      # 策略
+│   │   ├── __init__.py
+│   │   ├── base.py                    # Strategy 抽象基类
+│   │   ├── indicators/
+│   │   │   ├── __init__.py
+│   │   │   ├── base.py
+│   │   │   ├── sma.py
+│   │   │   ├── ema.py
+│   │   │   ├── rsi.py
+│   │   │   └── macd.py
+│   │   └── builtin/
+│   │       ├── __init__.py
+│   │       └── ma_cross.py
+│   │
+│   ├── portfolio/                     # 账户总账
+│   │   ├── __init__.py
+│   │   ├── position.py
+│   │   ├── portfolio.py
+│   │   ├── view.py                    # PortfolioView 只读视图
+│   │   └── snapshot.py                # EquitySnapshot
+│   │
+│   ├── broker/                        # 撮合器
+│   │   ├── __init__.py
+│   │   ├── base.py
+│   │   ├── simulated.py
+│   │   ├── slippage.py
+│   │   └── fees.py
+│   │
+│   ├── risk/                          # 风控
+│   │   ├── __init__.py
+│   │   ├── base.py
+│   │   ├── basic.py
+│   │   └── rules.py
+│   │
+│   ├── backtest/                      # 回测引擎
+│   │   ├── __init__.py
+│   │   ├── engine.py
+│   │   ├── config.py
+│   │   └── result.py
+│   │
+│   ├── reporting/                     # 绩效报告
+│   │   ├── __init__.py
+│   │   ├── base.py
+│   │   ├── quantstats_reporter.py
+│   │   └── formatters.py
+│   │
+│   └── execution/                     # 应用层 / 用户入口
+│       ├── __init__.py
+│       ├── runner.py
+│       └── cli/
+│           ├── __init__.py
+│           ├── main.py
+│           ├── download_cmd.py
+│           └── backtest_cmd.py
+│
+├── tests/                             # 测试（镜像 qs/ 结构）
+│   ├── conftest.py                    # pytest 共享 fixture
+│   ├── unit/
+│   │   ├── market/
+│   │   ├── storage/
+│   │   ├── strategy/
+│   │   ├── portfolio/
+│   │   ├── broker/
+│   │   ├── risk/
+│   │   ├── backtest/
+│   │   └── ...
+│   ├── integration/                   # 跨模块集成测试
+│   │   └── test_full_backtest.py
+│   └── e2e/                           # 端到端（CLI 调用）
+│       └── test_cli_ma_cross.py
+│
+├── examples/                          # Jupyter 示例（P1，可后置）
+│   ├── 01_download_and_visualize.ipynb
+│   ├── 02_first_strategy.ipynb
+│   └── 03_read_report.ipynb
+│
+└── scripts/                           # 杂项脚本
+    └── verify_cross_platform.sh       # 三平台冒烟测试
+```
+
+**约定：**
+- `qs/` 目录代码总规模 Phase 1 控制在 **~3000~5000 行**（不含测试）
+- 测试代码与生产代码比例预期 **1:1 ~ 1.5:1**（TDD 习惯）
+- 任何文件 > 500 行必须拆
+- 任何函数 > 50 行必须拆
+
+---
+
+## 5. 模块依赖矩阵
+
+> 读法：行表示"调用方"，列表示"被调用方"。✅ = 可以依赖；❌ = 禁止依赖；🔴 = 自身。
+
+| 调用方 ↓ \ 被调用方 → | commons | market | storage | strategy | portfolio | broker | risk | backtest | reporting | execution |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **commons**    | 🔴 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **market**     | ✅ | 🔴 | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **storage**    | ✅ | ❌ | 🔴 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **strategy**   | ✅ | ✅ | ❌ | 🔴 | ✅(只读) | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **portfolio**  | ✅ | ✅ | ❌ | ❌ | 🔴 | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **broker**     | ✅ | ✅ | ❌ | ❌ | ❌ | 🔴 | ❌ | ❌ | ❌ | ❌ |
+| **risk**       | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | 🔴 | ❌ | ❌ | ❌ |
+| **backtest**   | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | 🔴 | ❌ | ❌ |
+| **reporting**  | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | 🔴 | ❌ |
+| **execution**  | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🔴 |
+
+**校验机制：** 用 `import-linter`（或自研轻量脚本）在 CI 中强制检查依赖规则，违反即构建失败。
+
+---
+
+## 6. 架构图（端到端视图）
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│                         用户触达层                                      │
+│                                                                        │
+│    $ python -m qs run-backtest ...        Jupyter Notebook             │
+│                  │                                  │                   │
+│                  ▼                                  ▼                   │
+│              ┌────────────────────────────────────────────┐            │
+│              │   qs.execution.runner.run_backtest()       │            │
+│              │   qs.execution.cli.*                       │            │
+│              └────────────────────┬───────────────────────┘            │
+└───────────────────────────────────┼────────────────────────────────────┘
+                                    │ 装配组件
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│                         应用编排层（backtest）                          │
+│                                                                        │
+│              ┌────────────────────────────────────────────┐            │
+│              │         BacktestEngine.run()               │            │
+│              │   ┌─────────────────────────────────┐      │            │
+│              │   │ for bar in data_feed:           │      │            │
+│              │   │   clock.advance(bar)            │      │            │
+│              │   │   strategy.on_bar(bar)          │      │            │
+│              │   │   risk.check(signal)            │      │            │
+│              │   │   broker.submit(order)          │      │            │
+│              │   │   portfolio.apply_trade(trade)  │      │            │
+│              │   └─────────────────────────────────┘      │            │
+│              └────────────────────┬───────────────────────┘            │
+└───────────────────────────────────┼────────────────────────────────────┘
+                                    │ 协调
+              ┌─────────────────────┼─────────────────────┐
+              ▼                     ▼                     ▼
+┌──────────────────┐    ┌──────────────────┐    ┌──────────────────┐
+│   strategy       │    │     risk         │    │     broker       │
+│  ┌────────────┐  │    │  ┌────────────┐  │    │  ┌────────────┐  │
+│  │ MACross... │  │    │  │ BasicRisk  │  │    │  │ Simulated  │  │
+│  └────────────┘  │    │  └────────────┘  │    │  └────────────┘  │
+└──────────────────┘    └──────────────────┘    └──────────────────┘
+              │                     │                     │
+              ▼                     ▼                     ▼
+        ┌──────────────────────────────────────────────────────┐
+        │              portfolio (聚合根)                       │
+        │   ┌────────────┐  ┌─────────────┐  ┌────────────┐   │
+        │   │ Position   │  │ EquityCurve │  │ TradeLog   │   │
+        │   └────────────┘  └─────────────┘  └────────────┘   │
+        └──────────────────────────────────────────────────────┘
+                                    │
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│                         基础设施层（适配器）                            │
+│                                                                        │
+│   ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────┐ │
+│   │ AkshareData  │  │ ParquetStore │  │ QuantStats   │  │ Loguru   │ │
+│   │ Loader       │  │              │  │ Reporter     │  │ Logger   │ │
+│   │ (akshare)    │  │ (pyarrow)    │  │ (quantstats) │  │          │ │
+│   └──────────────┘  └──────────────┘  └──────────────┘  └──────────┘ │
+└────────────────────────────────────────────────────────────────────────┘
+                                    │
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│                         外部世界                                       │
+│                                                                        │
+│        akshare API          Parquet 文件          HTML 报告            │
+│        (网络)               (本地磁盘)            (本地磁盘)           │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 7. 数据流（端到端）
+
+> 与 domain_model.md §3 的动态流程图互补：那张图讲"一次 Bar 推进"，这张图讲"一次完整回测从命令到报告"。
+
+```
+[1] 用户执行命令
+    $ python -m qs run-backtest --symbol 510300 --strategy ma_cross ...
+
+[2] CLI 解析参数（qs.execution.cli.backtest_cmd）
+    │
+    ▼
+[3] 调用 run_backtest()（qs.execution.runner）
+    │
+    ├─ 装配组件：
+    │   ├─ AkshareDataLoader（如需下载）
+    │   ├─ ParquetStore（写盘）
+    │   ├─ ParquetDataFeed（读盘）
+    │   ├─ MACrossStrategy(fast=5, slow=20)
+    │   ├─ BasicRiskManager(RiskRules(...))
+    │   ├─ SimulatedBroker(SlippageModel, FeeModel)
+    │   ├─ Portfolio(cash=1_000_000)
+    │   ├─ SimulatedClock()
+    │   └─ BacktestEngine(data_feed, strategy, risk, broker, portfolio, clock)
+    │
+    ▼
+[4] BacktestEngine.run()  ← 详见 domain_model.md §3
+    │
+    ▼
+[5] 产出 BacktestResult
+    ├─ portfolio（含完整 EquityCurve 和 TradeLog）
+    └─ 元数据（symbol、参数、数据 SHA256、起止时间）
+    │
+    ▼
+[6] QuantStatsReporter.generate(result, output_path)
+    ├─ 转 pandas DataFrame 喂给 QuantStats
+    ├─ QuantStats 出 HTML
+    └─ CSV 输出：trades.csv, equity.csv
+    │
+    ▼
+[7] 返回报告路径给用户
+    data/reports/510300_ma_cross_20260602_153022.html
+```
+
+---
+
+## 8. 关键设计决策
+
+### 8.1 为什么 Strategy 不直接调 Broker？
+
+**问题：** 让 Strategy 调 `broker.buy()` 不是更直接吗？
+
+**答案：** 不行。两个理由：
+1. **回测/实盘一致性**：Strategy 一旦直接依赖 Broker，调试时就得接 Broker；用 Signal 隔离，Strategy 就只关心"我看到了什么、想做什么"，不关心谁去执行。
+2. **可测试性**：Strategy 单测时不需要造 Broker mock，只要给它 MarketData 看它产出什么 Signal。
+
+### 8.2 为什么 Portfolio 不在 Strategy 里？
+
+**问题：** Strategy 持有 Portfolio 不是更方便访问吗？
+
+**答案：** 不行。会让 Strategy 直接改 Portfolio，绕过风控。正确做法是 Portfolio 由 Engine 持有，Strategy 通过 `PortfolioView`（只读快照）访问当前状态。
+
+### 8.3 为什么不用 dataclass 而是 pydantic？
+
+**决策：** Domain Core 用 **dataclasses**（标准库），基础设施层（如 Settings、CLI 参数）可用 pydantic v2。
+
+**理由：**
+- Domain Core 追求"零外部依赖"（除 pandas/numpy），便于未来剥离复用
+- pydantic v2 校验开销虽小但存在；Domain Core 里值对象频繁创建，dataclasses 更轻
+- 基础设施层用 pydantic 是因为它对配置/校验场景更友好
+
+### 8.4 为什么不用 SQLAlchemy / ORM？
+
+**决策：** Phase 1 不用任何 ORM。
+
+**理由：**
+- Parquet 文件本质是"按列存储的表格"，pandas 直接 to_parquet/read_parquet 即可
+- 行情数据没有"关系"，没有 join 需求
+- ORM 会把简单的事情复杂化，违反大道至简
+
+### 8.5 为什么不用 Celery / 异步任务？
+
+**决策：** Phase 1 全程**同步**，不引入 asyncio / Celery。
+
+**理由：**
+- 回测是 CPU 密集型，不是 IO 密集型
+- 单品种数据量小，下载可同步完成（< 30 秒）
+- 异步会让调试复杂度指数上升
+- ⏳ Phase 3 实盘可能需要异步（订单状态推送），到时再说
+
+### 8.6 为什么不用消息队列（Kafka / Redis Stream）？
+
+**决策：** Phase 1 用**进程内事件循环**（简单的 for + 函数调用）。
+
+**理由：**
+- 单进程内的事件传递 = 函数调用，最简单
+- 消息队列是分布式场景才需要的
+- vn.py 的 EventEngine 看似高大上，但其本质也就是个发布订阅，Phase 1 不需要
+
+---
+
+## 9. 技术选型最终确认
+
+> 在 market_research.md §5 候选技术栈的基础上，结合 prd.md 决策做最终锁定。
+
+### 9.1 核心依赖（运行时）
+
+| 库 | 版本约束 | 用途 |
+|---|---|---|
+| **python** | `>=3.11` | 类型系统、match-case、性能 |
+| **pandas** | `>=2.0,<3.0` | DataFrame 操作 |
+| **numpy** | `>=1.24` | 数值计算 |
+| **pyarrow** | `>=14.0` | Parquet 读写 |
+| **akshare** | `>=1.12` | A 股数据源 |
+| **quantstats** | `>=0.0.62` | 绩效报告 |
+| **loguru** | `>=0.7` | 日志 |
+| **pydantic** | `>=2.5,<3.0` | 配置校验（仅基础设施层） |
+| **pydantic-settings** | `>=2.1` | Settings 加载 |
+| **click** | `>=8.1` | CLI 框架 |
+
+### 9.2 开发依赖
+
+| 库 | 用途 |
+|---|---|
+| **pytest** | 测试框架 |
+| **pytest-cov** | 覆盖率 |
+| **pytest-mock** | mock |
+| **ruff** | lint + format（替代 black + flake8 + isort） |
+| **mypy** | 类型检查（核心域 strict） |
+| **pre-commit** | git hooks |
+| **import-linter** | 依赖规则校验 |
+| **radon** | 圈复杂度 / 行数检查 |
+
+### 9.3 明确不引入（Phase 1~3 全程）
+
+❌ uv / Poetry（用 pip + requirements.txt）  
+❌ 任何 ORM（SQLAlchemy 等）  
+❌ 任何数据库（SQLite / Redis / ClickHouse 等）  
+❌ asyncio / trio（全同步）  
+❌ 消息队列（Kafka / Redis Stream）  
+❌ Web 框架（FastAPI / Flask）  
+❌ GUI 框架（PySide / Tkinter）  
+❌ Docker（Phase 3 实盘前再引入）  
+❌ Jupyter 仅作为研究工具，不进生产代码路径
+
+---
+
+## 10. 跨平台策略
+
+| 平台 | Python | 关键依赖 | 风险 |
+|---|---|---|---|
+| macOS（开发主力） | 3.11+ | 全部兼容 | 无 |
+| Linux（部署） | 3.11+ | 全部兼容 | 无 |
+| Windows | 3.11+ | pyarrow 提供 wheel；akshare 纯 Python | 注意文件路径分隔符（用 `pathlib.Path`） |
+
+**约定：**
+- 所有路径用 `pathlib.Path`，禁止字符串拼接
+- 日志路径用 `Path.home() / ".qs" / "logs"` 等跨平台写法
+- 数据目录默认 `./data`，可由 `--data-dir` 覆盖
+- CI：macOS + Linux 必跑；Windows 至少本地手动验证
+
+---
+
+## 11. 可观测性策略
+
+| 关注点 | 实现 |
+|---|---|
+| 日志分级 | DEBUG / INFO / WARNING / ERROR |
+| 日志格式 | `"<green>{time}</green> <level>{message}</level>"`（loguru 默认） |
+| 进度反馈 | 数据下载、回测主循环用 tqdm 进度条 |
+| 错误信息 | 必须告诉用户"怎么修"，不能只说"出错了" |
+| 调试模式 | `--verbose` 开 DEBUG 日志；`--debug` 单步可调 |
+| 可复现性 | 回测报告元数据含：数据文件 SHA256、所有参数、Python 版本、依赖版本 |
+
+---
+
+## 12. 测试策略
+
+### 12.1 测试金字塔
+
+```
+            ┌──────────┐
+            │   E2E    │   少量：CLI 完整流程
+            ├──────────┤
+            │ Integr.  │   适量：跨模块（如 Engine + Strategy + Broker）
+            ├──────────┤
+            │  Unit    │   大量：每个类独立测试
+            └──────────┘
+```
+
+### 12.2 覆盖率要求
+
+| 模块 | 覆盖率要求 |
+|---|---|
+| commons / market / portfolio / broker / risk / strategy / backtest | **≥ 80%** |
+| execution / reporting | ≥ 60% |
+| 整体 | ≥ 75% |
+
+### 12.3 关键测试场景
+
+| # | 场景 | 类型 |
+|---|---|---|
+| T1 | 双均线策略 10 年回测，结果与基线一致（hash 比对） | E2E |
+| T2 | 同一参数两次回测结果完全一致 | Unit |
+| T3 | 卖出数量超过持仓时风控拒绝 | Unit |
+| T4 | 买入数量不是 100 整数倍时风控自动调整 | Unit |
+| T5 | 单日亏损 -5% 触发当日停止 | Unit |
+| T6 | 最大回撤 -20% 触发整个回测停止 | Integration |
+| T7 | 停牌日 Bar 被跳过 | Unit |
+| T8 | 加载数据时若文件损坏必须报错 | Unit |
+| T9 | macOS / Linux / Windows 三平台路径正确 | Unit |
+| T10 | 同一份数据前复权 vs 后复权回测，权益曲线一致 | Integration |
+
+---
+
+## 13. 技术实现细节决策（已锁定，架构师直接定 ✅）
+
+> 说明：以下 8 项均为**纯技术实现细节**，由架构师直接决策，无需用户确认。
+> 用户若对任何一项有异议，可在任意阶段提出修订。
+
+| # | 决策项 | 已锁定值 | 大白话解释 |
+|---|---|---|---|
+| **A1** | **依赖锁定文件** | `requirements.txt` + `requirements-dev.txt`，用 `pip freeze` 锁版本 | 把"项目用了哪些库、各是什么版本"记下来，别人或未来的自己装的时候版本不会乱 |
+| **A2** | **import-linter 强制依赖规则** | 引入 | 一个工具，自动检查"代码有没有违反 §5 的依赖规则"，违反就报错 |
+| **A3** | **mypy 严格度** | 核心域 strict；其他默认 | mypy 是类型检查器；"strict" 表示对核心业务代码要求最严格，类型错误必报 |
+| **A4** | **包元信息文件** | `pyproject.toml`（PEP 621 标准） | Python 现代项目用来描述"这个包叫什么、版本、入口"的标准文件 |
+| **A5** | **CLI 框架** | click | 写命令行工具的辅助库，让 `python -m qs download ...` 这种命令容易写 |
+| **A6** | **配置文件格式** | toml + CLI 参数覆盖 | toml 是一种简洁的配置文件格式；命令行参数优先级更高，可覆盖配置 |
+| **A7** | **日志输出** | 同时输出到控制台和文件 | 控制台看关键信息，文件留详细日志，便于事后排错 |
+| **A8** | **测试覆盖率门槛** | 核心域 ≥80%、整体 ≥75%，未达 CI 失败 | 强制要求代码必须有足够测试，没达到就不能合并 |
+
+---
+
+## 14. 第四阶段产出总结
+
+✅ 已完成：
+1. 设计原则（7 条，按优先级）
+2. 三层架构（应用 / 领域 / 基础设施）
+3. 10 个一级模块详细定义（含职责、API、依赖、目录）
+4. 完整目录结构（具体到文件级）
+5. 模块依赖矩阵（10×10，明确依赖规则）
+6. 端到端架构图
+7. 端到端数据流（从命令到报告）
+8. 6 项关键设计决策的理由
+9. 技术选型最终锁定（运行时 + 开发依赖 + 排除清单）
+10. 跨平台策略、可观测性策略、测试策略
+11. **8 项技术实现细节决策已锁定（A1~A8）**
+
+⏸️ **本阶段停止点**：本文档已完成并固化所有决策。
+
+🚦 **下一步等待用户操作**：
+- 确认无误后回复 **"进入第五阶段"**，我将开始撰写 `roadmap.md`（开发路线图，把 Phase 1 拆解到 Epic → Feature → Task → SubTask，每个 Task 控制在 200~500 行）
+
+---
+
+**文档版本：** v1.0
+**生成时间：** 2026-06-02
+**上一阶段：** domain_model.md（已确认）
+**下一阶段：** roadmap.md（待用户确认 A1~A8 后启动）

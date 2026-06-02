@@ -1,0 +1,58 @@
+# PEP 621 项目元信息（DEC-027）
+# 本文件是 qs 包的权威元信息来源；pip 通过 [project] 表安装包。
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qs"
+version = "0.1.0"
+description = "qs — 个人 A 股量化交易系统（Phase 1：单品种研究）"
+readme = "README.md"
+requires-python = ">=3.11,<3.15"
+license = { text = "Proprietary" }
+authors = [{ name = "ray" }]
+keywords = ["quant", "quantitative", "trading", "backtest", "a-share"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+    "Topic :: Office/Business :: Financial :: Investment",
+]
+# 运行时依赖；具体版本约束来源：context/decision_log.md DEC-032~039
+dependencies = [
+    "pandas>=2.0,<3.0",
+    "numpy>=1.24",
+    "pyarrow>=14.0",
+    "akshare>=1.12",
+    "quantstats>=0.0.62",
+    "loguru>=0.7",
+    "pydantic>=2.5,<3.0",
+    "pydantic-settings>=2.1",
+    "click>=8.1",
+]
+
+[project.optional-dependencies]
+# 开发依赖入口（也写在 requirements-dev.txt，方便不使用 pip install -e .[dev] 的用户）
+dev = [
+    "pytest>=7.4",
+    "pytest-cov>=4.1",
+    "pytest-mock>=3.12",
+    "ruff>=0.1",
+    "mypy>=1.7",
+    "pre-commit>=3.6",
+    "import-linter>=2.0",
+    "radon>=6.0",
+]
+
+# CLI 入口（DEC-028 click）；具体子命令在 T7.2.* 实现
+[project.scripts]
+qs = "qs.execution.cli.main:cli"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["qs*"]
+exclude = ["tests*", "examples*", "docs*", "context*", "data*"]
