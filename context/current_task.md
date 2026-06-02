@@ -7,31 +7,31 @@
 
 ## 当前任务
 
-✅ **T1.1.2 已完成**（2026-06-02）
+✅ **T1.2.1 已完成**（2026-06-02）
 
 ---
 
 ## 待启动任务（Sprint 1 下一个）
 
-### T1.1.3 — 配置 ruff + mypy + pre-commit
+### T1.2.2 — loguru 包装的 get_logger() + 单测
 
 | 项 | 内容 |
 |---|---|
-| **Task ID** | T1.1.3 |
+| **Task ID** | T1.2.2 |
 | **Epic** | E1（项目基础设施） |
-| **Feature** | F1.1（项目骨架） |
-| **行数估算** | ~80 行 |
-| **依赖** | T1.1.1 ✅, T1.1.2 ✅ |
+| **Feature** | F1.2（横切关注点 commons） |
+| **行数估算** | ~150 行 |
+| **依赖** | T1.1.2 ✅ |
 | **优先级** | P0 |
-| **来源** | roadmap.md §2 |
+| **来源** | roadmap.md §2 / architecture.md §3.10 / DEC-030 |
 
-**验收标准：**
-- [ ] 在 pyproject.toml 中添加 [tool.ruff] / [tool.mypy] / [tool.ruff.lint] 等配置
-- [ ] 创建 .pre-commit-config.yaml
-- [ ] `ruff check .` 通过
-- [ ] `ruff format --check .` 通过
-- [ ] `mypy qs/` 通过（核心域 strict）
-- [ ] `pre-commit run --all-files` 通过
+**目标：** 在 `qs/commons/logging.py` 实现 `get_logger(name)` 工厂，基于 loguru；同时输出到控制台（INFO+）和文件（DEBUG+，按日轮转）。
+
+**关键约束：**
+- DEC-030：日志同时输出到控制台（INFO+）和文件（DEBUG+），按日轮转
+- commons 不可依赖任何业务模块
+- 跨平台日志路径：用 `pathlib.Path` + `Path.home() / ".qs" / "logs"`
+
 
 ---
 

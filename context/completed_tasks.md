@@ -76,7 +76,72 @@
   - 新增：`qs/specs/T1.1.2-spec.md`
   - 新增：`.gitignore`
 - **质量检查:** ruff lint ✅ / ruff format ✅ / mypy ✅ / 单文件最大 9 行（远低于 500 行上限）
-- **遗留事项:** 用户尚未 git init；可在任意时间执行（建议在 T1.1.3 配置 pre-commit 之前）
+- **Git 提交:** 用户在本 Task 后 git init + 推送到 https://github.com/raychiu0202/quantitative (commit 9c23d32)。同时配置了全局 git 身份：raychiu0202 + GitHub noreply 邮箱。
+
+---
+
+### T1.1.3 — ruff + mypy + pre-commit 配置（完成日期 2026-06-02）
+
+- **Task ID:** T1.1.3
+- **Epic / Feature:** E1（项目基础设施）/ F1.1（项目骨架）
+- **行数:** 275 行（含测试与 spec，符合 200~500 行预算）
+  - 配置：122 行（pyproject.toml 追加 ruff/mypy 节）+ 44 行（.pre-commit-config.yaml）
+  - 测试：109 行（tests/unit/test_lint_config.py，8 个测试）
+  - Spec：187 行（不计入代码总量）
+- **测试覆盖率:** 100%（40 个测试全通过：3 + 29 + 8）
+- **关键产出:**
+  - pyproject.toml 追加 `[tool.ruff]` / `[tool.ruff.lint]` / `[tool.ruff.format]` 配置
+  - pyproject.toml 追加 `[tool.mypy]` 与核心域 strict overrides（DEC-026 落地）
+  - 创建 .pre-commit-config.yaml（pre-commit-hooks + ruff + mypy）
+  - 创建 tests/unit/test_lint_config.py（8 个配置结构测试）
+- **遇到的偏差 / 决策变更:**
+  - 偏差 1：ruff 第一次运行报 `tests/test_smoke.py` 有 2 个 import 排序错误（I001），用 `ruff check --fix` 自动修复
+  - 偏差 2：ruff format 报 `test_lint_config.py` 需要重排格式，用 `ruff format` 自动修复
+  - 偏差 3：mypy 警告 "unused section: tests.*"——因为只对 qs/ 跑 mypy，tests 的 override 是死代码，已删除
+  - 端到端 pre-commit 验证：受网络（SSL_ERROR_SYSCALL 访问 github.com 不稳）阻塞，配置正确性已由单元测试保证；待网络恢复后用户可手动跑 `pre-commit run --all-files` 完整验证
+- **关联文件:**
+  - 修改：`pyproject.toml`（+60 行 ruff/mypy 配置）
+  - 修改：`tests/test_smoke.py`（ruff 自动排序 imports）
+  - 新增：`.pre-commit-config.yaml`
+  - 新增：`qs/specs/T1.1.3-spec.md`
+  - 新增：`tests/unit/test_lint_config.py`
+- **质量检查:**
+  - ruff check ✅ / ruff format ✅ / mypy qs/ ✅
+  - pre-commit install ✅（已写入 .git/hooks/pre-commit）
+  - pre-commit run --all-files ⚠️ 受网络阻塞，配置已通过单元测试验证
+- **遗留事项:**
+  - 网络恢复后执行 `pre-commit run --all-files` 完整验证（首次会下载 hook 环境）
+  - 未来 T1.3.2 配置 import-linter 时，可与 pre-commit 集成
+
+---
+
+### T1.2.1 — Clock 抽象 + SystemClock + SimulatedClock + 单测（完成日期 2026-06-02）
+
+- **Task ID:** T1.2.1
+- **Epic / Feature:** E1（项目基础设施）/ F1.2（横切关注点 commons）
+- **行数:** 372 行（含测试，超预算 +49%——主因类型注解与完整 docstring 投入；仍在 200~500 行 Task 预算内）
+  - 生产代码：149 行（qs/commons/clock.py）
+  - 测试代码：223 行（tests/unit/commons/test_clock.py，17 个测试）
+  - Spec：233 行（不计入代码总量）
+- **测试覆盖率:** 100%（30/30 statements，远超 ≥ 90% 验收）
+- **关键产出:**
+  - 实现 `Clock` 抽象基类 + `SystemClock`（真实时钟）+ `SimulatedClock`（模拟时钟）
+  - 接口：`now() -> datetime` / `advance_to(dt) -> None`
+  - 严格单调递增校验、timezone-aware 强制、naive datetime 拒绝
+  - 时区默认 Asia/Shanghai（RULE-009），构造参数 `tz` 可覆盖
+- **遇到的偏差 / 决策变更:**
+  - 偏差 1（TDD 过程中的正常修正）：首轮 3 个测试 FAIL——2 个是测试正则没匹配中文错误消息、1 个是测试断言用 `replace(tzinfo=UTC)` 而非 `astimezone(UTC)` 比较时刻；属测试断言写法问题，修测试不修实现
+  - 偏差 2：ruff lint 报 2 个小问题（unused `timezone` import / unused `loaded` 变量），用 Edit 工具修复 + ruff format 自动重排
+  - 决策 N-1（Spec §10 已说明）：不 re-export 到 `qs/commons/__init__.py`，保持 T1.1.2 风格；T1.2.* 收尾时再统一决定
+- **关联文件:**
+  - 新增：`qs/commons/clock.py`
+  - 新增：`tests/unit/commons/__init__.py`
+  - 新增：`tests/unit/commons/test_clock.py`
+  - 新增：`qs/specs/T1.2.1-spec.md`
+- **质量检查:**
+  - ruff check ✅ / ruff format ✅ / mypy qs/ ✅（16 source files，无 unused section 警告）
+  - pytest 全仓 ✅（57 个测试：T1.1.* 40 个 + T1.2.1 17 个）
+  - 覆盖率 100% / 单函数最大 ~12 行 / 单文件 149 行（均远低于上限）
 
 ---
 

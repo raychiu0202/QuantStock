@@ -22,19 +22,19 @@ def test_runtime_dependencies_importable() -> None:
 
     不测试功能，仅测试 import 不报错（证明依赖已正确安装）。
     """
-    import pandas  # noqa: F401
-    import numpy  # noqa: F401
-    import pyarrow  # noqa: F401
     import akshare  # noqa: F401
-    import quantstats  # noqa: F401
+    import click  # noqa: F401
     import loguru  # noqa: F401
+    import numpy  # noqa: F401
+    import pandas  # noqa: F401
+    import pyarrow  # noqa: F401
     import pydantic  # noqa: F401
     import pydantic_settings  # noqa: F401
-    import click  # noqa: F401
+    import quantstats  # noqa: F401
 
 
 def test_dev_dependencies_importable() -> None:
     """T1.1.1: requirements-dev.txt 中的开发依赖可被 import。"""
+    import mypy  # noqa: F401  # 注意：mypy 通常不直接 import，但包应已安装
     import pytest  # noqa: F401
     import ruff  # noqa: F401
-    import mypy  # noqa: F401  # 注意：mypy 通常不直接 import，但包应已安装

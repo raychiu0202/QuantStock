@@ -1,0 +1,44 @@
+# Pre-commit hooks 配置
+# 详见：context/decision_log.md（DEC-026 mypy 严格度）
+# 安装：pre-commit install（自动安装 git hooks）
+# 手动运行：pre-commit run --all-files
+
+repos:
+  # 通用文件检查
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+        name: 去除行尾空白
+      - id: end-of-file-fixer
+        name: 文件末尾换行
+      - id: check-yaml
+        name: YAML 语法检查
+      - id: check-toml
+        name: TOML 语法检查
+      - id: check-merge-conflict
+        name: 合并冲突标记检查
+      - id: check-added-large-files
+        name: 大文件检查（>500KB）
+        args: ["--maxkb=500"]
+
+  # ruff：lint + format（DEC-024 工具链选型）
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.15.15
+    hooks:
+      - id: ruff
+        name: ruff lint
+        args: [--fix, --exit-non-zero-on-fix]
+      - id: ruff-format
+        name: ruff format
+
+  # mypy：类型检查（核心域 strict，DEC-026）
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.17.1
+    hooks:
+      - id: mypy
+        name: mypy type check
+        files: ^qs/
+        additional_dependencies:
+          - pydantic>=2.5
+          - pandas-stubs

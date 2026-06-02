@@ -56,3 +56,67 @@ qs = "qs.execution.cli.main:cli"
 where = ["."]
 include = ["qs*"]
 exclude = ["tests*", "examples*", "docs*", "context*", "data*"]
+
+# ============================================================
+# ruff 配置（lint + format）
+# ============================================================
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["data", ".venv", "build", "dist", "qs/specs"]
+
+[tool.ruff.lint]
+# 规则集（来源：行业最佳实践 + 本项目"大道至简"原则）：
+#   E   - pycodestyle errors
+#   W   - pycodestyle warnings
+#   F   - pyflakes（基本错误检测）
+#   I   - isort（import 排序）
+#   N   - pep8-naming（命名约定）
+#   UP  - pyupgrade（升级到现代 Python 语法）
+#   B   - flake8-bugbear（常见 bug 模式）
+#   SIM - flake8-simplify（简化建议）
+select = ["E", "W", "F", "I", "N", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]  # 测试允许长行
+"qs/specs/*" = []
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+docstring-code-format = true
+
+# ============================================================
+# mypy 配置（类型检查）
+# 严格度分级（DEC-026）：核心域 strict，其他默认
+# ============================================================
+
+[tool.mypy]
+python_version = "3.12"
+warn_unused_configs = true
+ignore_missing_imports = false
+show_error_codes = true
+pretty = true
+# 默认（非 strict）：commons / execution / reporting / tests 适用
+disallow_untyped_defs = false
+warn_return_any = false
+
+# 核心域 strict（DEC-026）
+[[tool.mypy.overrides]]
+module = [
+    "qs.market.*",
+    "qs.portfolio.*",
+    "qs.broker.*",
+    "qs.risk.*",
+    "qs.strategy.*",
+    "qs.backtest.*",
+]
+disallow_untyped_defs = true
+strict_optional = true
+warn_return_any = true
+no_implicit_optional = true
+disallow_any_generics = true
+check_untyped_defs = true
+
+# 注：tests 不在 mypy 检查范围内（仅 qs/ 受检），故无需 tests override。
