@@ -257,4 +257,65 @@
 
 ---
 
+### T2.1.1 — MarketData（frozen dataclass）+ Timeframe 枚举 + 单测（完成日期 2026-06-02）
+
+- **Task ID:** T2.1.1
+- **Epic / Feature:** E2 / F2.1
+- **行数:** 168 行（含测试，符合 ~250 预算）
+  - 生产代码：77 行（qs/market/types.py）
+  - 测试代码：91 行（tests/unit/market/test_types.py，11 个测试）
+- **测试覆盖率:** 100%
+- **关键产出:**
+  - `Timeframe(Enum)`: DAY="day", WEEK="week"
+  - `MarketData` frozen dataclass: symbol, timestamp(tz-aware), timeframe, OHLCV, amount?, adjusted_close?
+  - 验证：naive timestamp → TypeError, high<low → ValueError, volume<0 → ValueError
+  - 首个 mypy strict 核心域模块
+- **关联文件:**
+  - 新增：`qs/market/types.py`
+  - 新增：`tests/unit/market/test_types.py`
+  - 新增：`qs/specs/T2.1.1-spec.md`
+
+---
+
+### T2.2.1 — StoragePath 路径约定工具 + 单测（完成日期 2026-06-02）
+
+- **Task ID:** T2.2.1
+- **Epic / Feature:** E2 / F2.2
+- **行数:** 142 行（含测试，符合 ~150 预算）
+  - 生产代码：~65 行（qs/storage/paths.py）
+  - 测试代码：~77 行（tests/unit/storage/test_paths.py，10 个测试）
+- **测试覆盖率:** 100%
+- **关键产出:**
+  - `StoragePath` frozen dataclass: base_dir（默认 ./data）
+  - 属性：raw_dir / adjusted_dir / reports_dir
+  - 方法：`raw_parquet(symbol, timeframe_value)` / `adjusted_parquet(symbol, timeframe_value)`
+  - timeframe_value 为 str 类型（非 Timeframe 枚举），避免 storage→market 依赖
+- **关联文件:**
+  - 新增：`qs/storage/paths.py`
+  - 新增：`tests/unit/storage/test_paths.py`
+  - 新增：`qs/specs/T2.2.1-spec.md`
+
+---
+
+### T2.2.2 — ParquetStore（写入/读取 Parquet）+ 单测（完成日期 2026-06-02）
+
+- **Task ID:** T2.2.2
+- **Epic / Feature:** E2 / F2.2
+- **行数:** 173 行（含测试，符合 ~300 预算）
+  - 生产代码：73 行（qs/storage/parquet_store.py）
+  - 测试代码：100 行（tests/unit/storage/test_parquet_store.py，9 个测试）
+- **测试覆盖率:** 94%（1 未覆盖行为 save(None) ValueError 分支）
+- **关键产出:**
+  - `ParquetStore` 类：save(df, path) / load(path) / exists(path)
+  - pyarrow 引擎，自动创建父目录
+  - FileNotFoundError 明确报错、损坏文件异常捕获
+  - datetime 列类型保留、空 DataFrame 存取
+  - pandas-stubs pyarrow overload 已知问题：`# type: ignore[call-overload]`
+- **关联文件:**
+  - 新增：`qs/storage/parquet_store.py`
+  - 新增：`tests/unit/storage/test_parquet_store.py`
+  - 新增：`qs/specs/T2.2.2-spec.md`
+
+---
+
 **最后更新：** 2026-06-02
