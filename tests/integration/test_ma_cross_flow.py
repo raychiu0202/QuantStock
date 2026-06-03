@@ -13,7 +13,7 @@ from qs.backtest.types import BacktestResult
 from qs.commons.types import Symbol
 from qs.execution.runner import BacktestRunner
 from qs.market.types import MarketData, Timeframe
-from qs.reporting.quantstats_reporter import QuantStatsReporter
+from qs.reporting.chinese_reporter import ChineseReporter
 from qs.strategy.builtin.ma_cross import MACrossStrategy
 
 _SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -81,7 +81,7 @@ def test_ma_cross_full_flow(tmp_path: Path) -> None:
         BacktestRunner("510300", "2024-01-01", "2024-03-31")
         .strategy(MACrossStrategy(fast_period=3, slow_period=7))
         .cash(100000.0)
-        .reporter(QuantStatsReporter(), output_dir)
+        .reporter(ChineseReporter(), output_dir)
         .run(feed)
     )
 

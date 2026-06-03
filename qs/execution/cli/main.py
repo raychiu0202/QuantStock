@@ -79,7 +79,7 @@ def run_backtest(
     """运行回测并生成报告。"""
     from qs.execution.runner import BacktestRunner
     from qs.market.types import Timeframe
-    from qs.reporting.quantstats_reporter import QuantStatsReporter
+    from qs.reporting.chinese_reporter import ChineseReporter
 
     runner = BacktestRunner(symbol, start, end).cash(cash)
 
@@ -116,7 +116,7 @@ def run_backtest(
 
     # 设置报告
     out = Path(output_dir) if output_dir else paths.reports_dir / f"{symbol}_{start}_{end}"
-    runner = runner.reporter(QuantStatsReporter(), out)
+    runner = runner.reporter(ChineseReporter(), out)
 
     result = runner.run(feed)
     click.echo(f"回测完成：{result.bars_processed} 根 bar，报告 → {out}")

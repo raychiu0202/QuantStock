@@ -33,6 +33,7 @@ dependencies = [
     "pydantic>=2.5,<3.0",
     "pydantic-settings>=2.1",
     "click>=8.1",
+    "matplotlib>=3.7",
 ]
 
 [project.optional-dependencies]
