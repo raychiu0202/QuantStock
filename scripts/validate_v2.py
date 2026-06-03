@@ -89,7 +89,6 @@ def main():
         c_v, t_v, b_v = cs[key], ts[key], bs[key]
         print(f"{label:<10} {c_v:>+13.2f}% {t_v:>+13.2f}% {b_v:>+13.2f}%")
     print(f"{'盈利占比':<10} {cs['hit']:>13.1f}% {ts['hit']:>13.1f}% {bs['hit']:>13.1f}%")
-    print(f"{'盈利占比':<10} {cs['hit']:>13.1f}% {ts['hit']:>13.1f}% {bs['hit']:>13.1f}%")
     print(f"{'A级标的':<10} {cs['A']:>13} {ts['A']:>13} {bs['A']:>13}")
     print(f"{'=' * 70}")
 
