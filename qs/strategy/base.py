@@ -108,8 +108,10 @@ class Strategy(ABC):
         return self._current_bar
 
     def _calc_max_buy_quantity(self, price: float) -> int:
-        """根据可用现金计算最大可买数量（向下取整到 100）。"""
+        """根据可用现金计算最大可买数量（预扣手续费，向下取整到 100）。"""
         if self._portfolio_view is None or price <= 0:
             return 0
-        max_qty = int(self._portfolio_view.cash / price)
+        # 预留 0.5% 给手续费 + 滑点
+        available = self._portfolio_view.cash * 0.995
+        max_qty = int(available / price)
         return (max_qty // _HUNDRED) * _HUNDRED

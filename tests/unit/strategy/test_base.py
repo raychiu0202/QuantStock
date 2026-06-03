@@ -106,8 +106,8 @@ class TestAutoQuantity:
 
         signals = strat.drain_signals()
         assert len(signals) == 1
-        # cash=100000, price=10, max_qty=10000, floor to 10000
-        assert signals[0].quantity == 10000
+        # cash=100000, 预扣0.5%手续费后 available=99500, price=10, qty=9900
+        assert signals[0].quantity == 9900
 
     def test_sell_auto_quantity(self) -> None:
         """TS-6: sell quantity=None 时卖全部。"""

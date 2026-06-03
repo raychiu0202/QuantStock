@@ -130,7 +130,7 @@ def _compute_metrics(result: BacktestResult) -> dict[str, object]:
         if ann_vol > 0:
             sharpe = (ann_return - 3.0) / ann_vol  # 无风险利率 ≈ 3%
 
-    # 回撤序列（从 equity curve 计算）
+    # 回撤序列（从 equity curve 计算，上限 100%）
     max_dd_pct = 0.0
     max_dd_days = 0
     if curve:
@@ -140,7 +140,7 @@ def _compute_metrics(result: BacktestResult) -> dict[str, object]:
             if snap.total_equity > peak:
                 peak = snap.total_equity
                 dd_start_idx = i
-            dd = (peak - snap.total_equity) / peak * 100 if peak > 0 else 0.0
+            dd = min((peak - snap.total_equity) / peak * 100, 100.0) if peak > 0 else 0.0
             if dd > max_dd_pct:
                 max_dd_pct = dd
                 max_dd_days = i - dd_start_idx

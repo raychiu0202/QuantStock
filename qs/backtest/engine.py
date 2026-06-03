@@ -86,6 +86,8 @@ class BacktestEngine:
                     continue
                 trade = self._broker.submit(order, bar)
                 self._portfolio.apply_trade(trade)
+                # 交易后重新更新市值（确保 snapshot 正确反映持仓）
+                self._portfolio.update_market_price(bar.symbol, bar.close)
 
             # 拍快照
             self._portfolio.snapshot(bar.timestamp)
