@@ -1,4 +1,4 @@
-"""T7.2.1~T7.2.2: CLI 入口 — qs download / qs run-backtest。
+"""T7.2.1~T7.2.2: CLI 入口 — qs download / qs run-backtest / qs batch-backtest。
 
 使用 click 构建，入口定义在 pyproject.toml [project.scripts]。
 
@@ -30,7 +30,7 @@ def cli() -> None:
 @click.option("--timeframe", default="day", help="时间框架：day / week（默认 day）")
 def download(symbol: str, start: str, end: str, timeframe: str) -> None:
     """下载 A 股 K 线数据并存为 Parquet。"""
-    from qs.market.loaders.akshare_loader import AkshareDataLoader
+    from qs.market.loaders.baostock_loader import BaoStockDataLoader
     from qs.market.types import Timeframe
     from qs.storage.parquet_store import ParquetStore
     from qs.storage.paths import StoragePath
@@ -49,7 +49,7 @@ def download(symbol: str, start: str, end: str, timeframe: str) -> None:
     raw_path = paths.raw_parquet(sym, tf_str)
     store = ParquetStore()
     validator = DataValidator()
-    loader = AkshareDataLoader(store, validator)
+    loader = BaoStockDataLoader(store, validator)
 
     start_fmt = start.replace("-", "")
     end_fmt = end.replace("-", "")
@@ -88,6 +88,10 @@ def run_backtest(
         from qs.strategy.builtin.ma_cross import MACrossStrategy
 
         runner = runner.strategy(MACrossStrategy(fast, slow))
+    elif strategy_name == "trend_breakout":
+        from qs.strategy.builtin.trend_breakout import TrendBreakoutStrategy
+
+        runner = runner.strategy(TrendBreakoutStrategy())
     else:
         raise click.BadParameter(f"未知策略: {strategy_name}", param_hint="--strategy")
 
@@ -120,3 +124,69 @@ def run_backtest(
 
     result = runner.run(feed)
     click.echo(f"回测完成：{result.bars_processed} 根 bar，报告 → {out}")
+
+
+@cli.command("batch-backtest")
+@click.option("--start", required=True, help="回测起始日（YYYY-MM-DD）")
+@click.option("--end", required=True, help="回测结束日（YYYY-MM-DD）")
+@click.option(
+    "--strategy", "strategy_name", default="trend_breakout", help="策略名称（默认 trend_breakout）"
+)
+@click.option("--symbols", default=None, help="标的列表，逗号分隔（如 603986,000001）")
+@click.option("--screen", "use_screener", is_flag=True, help="自动筛选候选标的")
+@click.option("--cash", default=100000.0, type=float, help="初始资金（默认 100000）")
+@click.option("--output", "output_dir", default=None, type=click.Path(), help="报告输出目录")
+def batch_backtest(
+    start: str,
+    end: str,
+    strategy_name: str,
+    symbols: str | None,
+    use_screener: bool,
+    cash: float,
+    output_dir: str | None,
+) -> None:
+    """批量回测：多只标的同时回测并汇总排名。"""
+    if not symbols and not use_screener:
+        raise click.UsageError("必须指定 --symbols 或 --screen")
+
+    from qs.execution.batch_runner import BatchRunner
+    from qs.storage.paths import StoragePath
+
+    # 选择策略
+    from qs.strategy.base import Strategy
+
+    strategy: Strategy
+    if strategy_name == "trend_breakout":
+        from qs.strategy.builtin.trend_breakout import TrendBreakoutStrategy
+
+        strategy = TrendBreakoutStrategy()
+    elif strategy_name == "ma_cross":
+        from qs.strategy.builtin.ma_cross import MACrossStrategy
+
+        strategy = MACrossStrategy()
+    else:
+        raise click.BadParameter(f"未知策略: {strategy_name}", param_hint="--strategy")
+
+    runner = BatchRunner(start, end, strategy).cash(cash)
+
+    if use_screener:
+        from qs.market.screener import StockScreener
+
+        runner = runner.screen(StockScreener())
+    else:
+        assert symbols is not None
+        runner = runner.symbols(symbols.split(","))
+
+    out = Path(output_dir) if output_dir else StoragePath().reports_dir / f"batch_{start}_{end}"
+    runner = runner.output_dir(out)
+
+    results = runner.run()
+
+    click.echo(f"\n=== 批量回测完成，共 {len(results)} 只标的 ===")
+    click.echo(f"{'标的':<8} {'收益率':>8} {'回撤':>8} {'交易数':>6} {'胜率':>6} {'年化':>8}")
+    click.echo("-" * 50)
+    for r in results:
+        click.echo(
+            f"{r.symbol:<8} {r.total_return:>+7.2f}% {r.max_drawdown:>7.2f}% "
+            f"{r.num_trades:>5} {r.win_rate:>5.1f}% {r.annual_return:>+7.2f}%"
+        )

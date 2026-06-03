@@ -32,13 +32,14 @@
 
 | # | 原则 | 在本项目怎么体现 |
 |---|---|---|
-| **P1** | **简单优先（大道至简）** | 不引入消息队列、不引入数据库、不引入 ORM、不引入 Web 框架 |
-| **P2** | **DDD：领域核心纯净** | `domain/` 目录不依赖任何外部库（除 pandas/numpy/pydantic 这类工具库） |
-| **P3** | **依赖倒置** | 领域核心定义接口，基础设施实现接口 |
-| **P4** | **单一职责** | 一个模块只做一件事，一个类只做一件事 |
-| **P5** | **可测试性** | 任何类都可以脱离文件/网络/数据库独立测试 |
-| **P6** | **AI 友好** | 单文件 < 500 行；命名见名知意；模块边界清晰 |
-| **P7** | **回测与实盘统一** | Strategy / RiskManager / Portfolio 等核心组件对回测与实盘完全无感 |
+| **P1** | **结果可评估（最高优先级）** | 系统必须能对回测结果做多维度评估：**准确性**（计算有没有算错）、**合理性**（结果是否合乎逻辑）、**策略价值**（策略是否有实战意义）。所有模块设计必须支持这三个维度的评估，保留持续优化空间 |
+| **P2** | **简单优先（大道至简）** | 不引入消息队列、不引入数据库、不引入 ORM、不引入 Web 框架 |
+| **P3** | **DDD：领域核心纯净** | `domain/` 目录不依赖任何外部库（除 pandas/numpy/pydantic 这类工具库） |
+| **P4** | **依赖倒置** | 领域核心定义接口，基础设施实现接口 |
+| **P5** | **单一职责** | 一个模块只做一件事，一个类只做一件事 |
+| **P6** | **可测试性** | 任何类都可以脱离文件/网络/数据库独立测试 |
+| **P7** | **AI 友好** | 单文件 < 500 行；命名见名知意；模块边界清晰 |
+| **P8** | **回测与实盘统一** | Strategy / RiskManager / Portfolio 等核心组件对回测与实盘完全无感 |
 
 ### 1.2 三层架构（受六边形架构启发）
 
@@ -324,18 +325,24 @@ qs/risk/
 
 ### 3.7 `backtest` — 回测引擎
 
-**职责：** 事件循环：按时间顺序推进 Bar，协调所有组件。
+**职责：** 事件循环：按时间顺序推进 Bar，协调所有组件。**回测完成后对结果做多维度评估**（准确性、合理性、策略价值），产出 BacktestResult 含评估诊断。
 
 **对外 API：**
 ```python
-from qs.backtest import BacktestEngine, BacktestConfig, BacktestResult
+from qs.backtest import BacktestEngine, BacktestConfig, BacktestResult, validate_backtest
 ```
 
 | 公开符号 | 说明 |
 |---|---|
 | `BacktestEngine` | 主引擎；`run()` / `step()` |
 | `BacktestConfig` | 配置：data_feed、strategy、risk_manager、broker、portfolio、clock |
-| `BacktestResult` | 结果容器：portfolio、报告路径、元数据 |
+| `BacktestResult` | 结果容器：portfolio、评估诊断、元数据 |
+| `validate_backtest` | 结果评估器：准确性（计算是否正确）、合理性（结果是否合逻辑）、策略价值（策略是否值得用） |
+
+**评估维度说明：**
+- **准确性（Accuracy）**：现金不能为负、权益不能为零、回撤不超过100%、成交价为正、持仓量非负等硬约束。违反说明系统有 bug。
+- **合理性（Reasonableness）**：胜率极端、盈亏比为零、交易频率异常、风险收益比失衡等健康诊断。帮助判断结果是否可信。
+- **策略价值（Strategy Value）**：策略是否具有实战意义。**保留持续优化空间**，初始版本可包含基准收益对比等基本指标，后续迭代逐步增强。
 
 **依赖规则：**
 - ✅ 可依赖：所有领域模块（`market` / `strategy` / `portfolio` / `broker` / `risk` / `commons`）
@@ -343,14 +350,15 @@ from qs.backtest import BacktestEngine, BacktestConfig, BacktestResult
 
 **不做的事：**
 - ❌ 不做决策、不做撮合、不做风控——**只协调**
+- ❌ 评估不替代用户判断——评估是辅助，最终决策权在用户
 
 **目录结构：**
 ```
 qs/backtest/
 ├── __init__.py
 ├── engine.py                # BacktestEngine
-├── config.py                # BacktestConfig
-└── result.py                # BacktestResult
+├── types.py                 # BacktestConfig + BacktestResult
+└── validator.py             # 结果评估器（准确性 + 合理性 + 策略价值）
 ```
 
 ---
@@ -825,14 +833,14 @@ quantitative/                          # 项目根目录
 
 ### 9.3 明确不引入（Phase 1~3 全程）
 
-❌ uv / Poetry（用 pip + requirements.txt）  
-❌ 任何 ORM（SQLAlchemy 等）  
-❌ 任何数据库（SQLite / Redis / ClickHouse 等）  
-❌ asyncio / trio（全同步）  
-❌ 消息队列（Kafka / Redis Stream）  
-❌ Web 框架（FastAPI / Flask）  
-❌ GUI 框架（PySide / Tkinter）  
-❌ Docker（Phase 3 实盘前再引入）  
+❌ uv / Poetry（用 pip + requirements.txt）
+❌ 任何 ORM（SQLAlchemy 等）
+❌ 任何数据库（SQLite / Redis / ClickHouse 等）
+❌ asyncio / trio（全同步）
+❌ 消息队列（Kafka / Redis Stream）
+❌ Web 框架（FastAPI / Flask）
+❌ GUI 框架（PySide / Tkinter）
+❌ Docker（Phase 3 实盘前再引入）
 ❌ Jupyter 仅作为研究工具，不进生产代码路径
 
 ---

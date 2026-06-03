@@ -129,4 +129,5 @@ class ParquetDataFeed(DataFeed):
                 low=low_price,
                 close=close_price,
                 volume=volume,
+                amount=float(row["amount"]) if "amount" in df.columns else None,
             )
