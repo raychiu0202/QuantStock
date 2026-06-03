@@ -207,3 +207,77 @@ def batch_backtest(
             f"{r.max_drawdown:>7.2f}% {r.num_trades:>3} {r.win_rate:>5.1f}% "
             f"{r.annual_return:>+7.2f}% {r.alpha:>+7.2f}%"
         )
+
+
+@cli.command("walk-forward")
+@click.option("--symbol", required=True, help="标的代码")
+@click.option("--start", required=True, help="总起始日（YYYY-MM-DD）")
+@click.option("--end", required=True, help="总结束日（YYYY-MM-DD）")
+@click.option(
+    "--strategy",
+    "strategy_name",
+    default="trend_breakout",
+    help="策略名称（默认 trend_breakout）",
+)
+@click.option("--train-months", default=24, type=int, help="训练窗口月数（默认 24）")
+@click.option("--test-months", default=6, type=int, help="测试窗口月数（默认 6）")
+def walk_forward(
+    symbol: str,
+    start: str,
+    end: str,
+    strategy_name: str,
+    train_months: int,
+    test_months: int,
+) -> None:
+    """Walk-forward 滚动窗口验证。"""
+    from qs.execution.walk_forward import WalkForwardValidator
+
+    strategy_map = {
+        "trend_breakout": _import_trend_breakout,
+        "bollinger_revert": _import_bollinger_revert,
+        "combined": _import_combined,
+    }
+    factory = strategy_map.get(strategy_name)
+    if factory is None:
+        raise click.BadParameter(f"未知策略: {strategy_name}", param_hint="--strategy")
+
+    click.echo(f"Walk-forward 验证: {symbol}, {start} ~ {end}")
+    click.echo(f"  训练={train_months}月, 测试={test_months}月\n")
+
+    wf = WalkForwardValidator(
+        symbol=symbol,
+        total_start=start,
+        total_end=end,
+        train_months=train_months,
+        test_months=test_months,
+    )
+    results = wf.validate(factory())
+    if not results:
+        click.echo("无有效结果")
+        raise SystemExit(1)
+
+    summary = WalkForwardValidator.summarize(results)
+    click.echo("\n=== 汇总 ===")
+    click.echo(f"窗口数: {summary['windows']}")
+    click.echo(f"平均测试收益: {summary['avg_test_return']:+.2f}%")
+    click.echo(f"正收益窗口占比: {summary['positive_rate']:.1f}%")
+    click.echo(f"训练-测试一致性: {summary['train_test_consistency']:.1f}%")
+    click.echo(f"评级分布: {summary['grades']}")
+
+
+def _import_trend_breakout() -> type:
+    from qs.strategy.builtin.trend_breakout import TrendBreakoutStrategy
+
+    return TrendBreakoutStrategy
+
+
+def _import_bollinger_revert() -> type:
+    from qs.strategy.builtin.bollinger_revert import BollingerRevertStrategy
+
+    return BollingerRevertStrategy
+
+
+def _import_combined() -> type:
+    from qs.strategy.builtin.combined import CombinedStrategy
+
+    return CombinedStrategy

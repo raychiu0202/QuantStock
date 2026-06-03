@@ -65,7 +65,16 @@ class BacktestEngine:
 
         self._strategy.on_start()
 
+        start = self._config.start_date
+        end = self._config.end_date
+
         for bar in self._data_feed:
+            # 按日期范围过滤（跳过范围外的 bar）
+            bar_date = bar.timestamp.date() if hasattr(bar.timestamp, "date") else bar.timestamp
+            if bar_date < start:
+                continue
+            if bar_date > end:
+                break
             # 更新市值
             self._portfolio.update_market_price(bar.symbol, bar.close)
 
