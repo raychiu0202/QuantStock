@@ -4,31 +4,38 @@
 
 ---
 
-## 当前 Sprint：Sprint 3（数据加载 + 持仓账户）
+## 当前 Sprint：Sprint 4（撮合 + 风控 + 指标）
 
-> 来源：roadmap.md §3 / §11
-> 目标：能从 Parquet 加载数据做前复权；能从 akshare 下载数据（mock 测试）；定义持仓和账户。
+> 来源：roadmap.md §4 / §11
+> 目标：撮合器完成（滑点+佣金+印花税）；风控完成（5条规则）；指标完成（SMA+EMA+RSI）。
 
 ### 状态
 
-🟢 **进行中**
+✅ **完成**
 
-### Sprint 3 排班
+### Sprint 4 排班
 
 | Task ID | 名称 | 行数 | 状态 |
 |---|---|---|---|
-| T2.3.1 | DataFeed 抽象 + ParquetDataFeed（复权 + 停牌过滤）+ 单测 | ~400 | ✅ 完成（2026-06-02） |
-| T2.3.2 | AkshareDataLoader（下载 + 复权因子 + 校验 + 存储）+ 单测 | ~350 | ✅ 完成（2026-06-02） |
-| T3.1.1 | Position（apply_trade / update_market_price）+ 单测 | ~350 | ✅ 完成（2026-06-02） |
-| T3.1.2 | EquitySnapshot + Portfolio（聚合根）+ 单测 | ~400 | ✅ 完成（2026-06-02） |
+| T3.2.1 | SlippageModel 抽象 + FixedSlippage + 单测 | ~150 | ✅ 完成 |
+| T3.2.2 | FeeModel（commission + stamp_duty）+ 单测 | ~200 | ✅ 完成 |
+| T3.2.3 | Broker 抽象 + SimulatedBroker + 单测 | ~400 | ✅ 完成 |
+| T3.3.1 | RiskManager 抽象 + BasicRiskManager（5 条规则）+ 单测 | ~450 | ✅ 完成 |
+| T4.1.1 | Indicator 抽象 + SMA + 单测 | ~200 | ✅ 完成 |
+| T4.1.2 | EMA + 单测 | ~150 | ✅ 完成 |
+| T4.1.3 | RSI + 单测 | ~200 | ✅ 完成 |
 
-**Sprint 3 目标：** 数据加载层 + 持仓账户完成；能从 Parquet 读数据做前复权；能模拟 akshare 下载。
+**Sprint 4 目标：** 撮合+风控+指标完成；能产出 Trade 并做风控拦截。
 
-**Sprint 3 进度：** 4/4（100%）✅
+**Sprint 4 进度：** 7/7（100%）
 
 ---
 
 ## 历史 Sprint 记录
+
+### Sprint 3（2026-06-02）✅ 完成
+
+4/4 Task 完成。数据加载+持仓账户就位。212 测试全绿。
 
 ### Sprint 2（2026-06-02）✅ 完成
 
@@ -36,8 +43,8 @@
 
 ### Sprint 1（2026-06-02）✅ 完成
 
-9/9 Task 完成。项目骨架 + commons 全部就位。108 个测试全绿，覆盖率 100%。
+9/9 Task 完成。项目骨架 + commons 全部就位。108 测试全绿。
 
 ---
 
-**最后更新：** 2026-06-02
+**最后更新：** 2026-06-03
