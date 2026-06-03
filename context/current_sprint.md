@@ -4,31 +4,35 @@
 
 ---
 
-## 当前 Sprint：Sprint 6（报告 + 应用编排）
+## 当前 Sprint：Sprint 7（CLI + 集成测试）✅ 完成
 
-> 来源：roadmap.md §6~7 / §11
-> 目标：报告器完成（CSV + HTML）；应用编排完成（一站式函数 + Builder）。
+> 来源：roadmap.md §7~8 / §11
+> 目标：CLI 可用（download + run-backtest）；集成测试验证完整流程和风控。
 
 ### 状态
 
-✅ **完成**
+✅ **已完成**
 
-### Sprint 6 排班
+### Sprint 7 排班
 
 | Task ID | 名称 | 行数 | 状态 |
 |---|---|---|---|
-| T6.1.1 | Reporter 抽象 + CSV formatters + 单测 | ~250 | ✅ 完成 |
-| T6.1.2 | QuantStatsReporter（HTML 报告）+ 单测 | ~250 | ✅ 完成 |
-| T7.1.1 | run_backtest() 一站式函数 + 单测 | ~300 | ✅ 完成 |
-| T7.1.2 | BacktestRunner（Builder 模式）+ 单测 | ~250 | ✅ 完成 |
+| T7.2.1 | CLI 主入口 + download 子命令 + 单测 | ~250 | ✅ 完成 |
+| T7.2.2 | run-backtest 子命令 + 单测 | ~250 | ✅ 完成 |
+| T8.1.1 | 集成测试：双均线策略完整流程 | ~250 | ✅ 完成 |
+| T8.1.2 | 集成测试：风控触发场景 | ~250 | ✅ 完成 |
 
-**Sprint 6 目标：** 报告 + 应用编排完成。
+**Sprint 7 目标：** CLI + 集成测试完成。
 
-**Sprint 6 进度：** 4/4（100%）
+**Sprint 7 进度：** 4/4（100%）
 
 ---
 
 ## 历史 Sprint 记录
+
+### Sprint 7（2026-06-03）✅ 完成
+
+4/4 Task 完成。CLI + 集成测试就位。306 测试全绿。
 
 ### Sprint 6（2026-06-03）✅ 完成
 
