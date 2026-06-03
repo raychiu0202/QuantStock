@@ -61,5 +61,6 @@ class BacktestResult:
     portfolio: Portfolio
     bars_processed: int
     stopped_by_risk: bool = False
+    warnings: tuple[str, ...] = ()
     python_version: str = ""
     run_timestamp: datetime = field(default_factory=datetime.now)

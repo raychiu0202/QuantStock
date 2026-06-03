@@ -95,11 +95,25 @@ class BacktestEngine:
 
         self._strategy.on_finish()
 
+        from qs.backtest.validator import validate_backtest
+
+        diag = validate_backtest(
+            BacktestResult(
+                config=self._config,
+                portfolio=self._portfolio,
+                bars_processed=self._bars_processed,
+                stopped_by_risk=self._stopped_by_risk,
+                python_version=sys.version,
+                run_timestamp=datetime.now(),
+            )
+        )
+
         return BacktestResult(
             config=self._config,
             portfolio=self._portfolio,
             bars_processed=self._bars_processed,
             stopped_by_risk=self._stopped_by_risk,
+            warnings=tuple(str(w) for w in diag),
             python_version=sys.version,
             run_timestamp=datetime.now(),
         )

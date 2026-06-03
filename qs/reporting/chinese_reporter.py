@@ -66,6 +66,26 @@ header p { color: #64748b; font-size: 0.9rem; }
     border-radius: 8px; padding: 1rem;
     margin-bottom: 1.5rem; font-size: 0.9rem;
 }
+.diag-box {
+    background: #fff; border-radius: 8px; padding: 1.2rem;
+    margin-bottom: 1.5rem;
+    border-left: 4px solid #f59e0b;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+}
+.diag-box.hard { border-left-color: #dc2626; }
+.diag-box h3 { font-size: 0.95rem; margin-bottom: 0.6rem; }
+.diag-item {
+    font-size: 0.85rem; margin-bottom: 0.5rem;
+    padding: 0.4rem 0; border-bottom: 1px solid #f1f5f9;
+}
+.diag-item:last-child { border-bottom: none; }
+.diag-item .code {
+    font-weight: 600; font-size: 0.8rem;
+    padding: 1px 6px; border-radius: 3px; margin-right: 0.4rem;
+}
+.diag-item .code.hard-code { background: #fecaca; color: #991b1b; }
+.diag-item .code.soft-code { background: #fef3c7; color: #92400e; }
+.diag-item .detail { color: #64748b; font-size: 0.8rem; margin-top: 0.15rem; }
 section { margin-bottom: 2rem; }
 section h2 {
     font-size: 1.1rem; margin-bottom: 0.8rem;
@@ -304,6 +324,36 @@ def _render_html(
             '<div class="risk-notice">⚠ 本回测因触发风控规则（亏损超限）而提前终止。</div>'
         )
 
+    # 诊断区块
+    diag_html = ""
+    if result.warnings:
+        has_hard = any("[HARD]" in w for w in result.warnings)
+        box_cls = "hard" if has_hard else ""
+        title = "诊断结果" if not has_hard else "诊断结果（含系统异常）"
+        items = ""
+        for w in result.warnings:
+            is_hard = "[HARD]" in w
+            code_cls = "hard-code" if is_hard else "soft-code"
+            # 解析: "[HARD/SOFT] CODE: message — detail"
+            parts = w.split(": ", 1)
+            code = parts[0].split("] ")[1] if len(parts) > 1 else "?"
+            rest = parts[1] if len(parts) > 1 else w
+            msg_detail = rest.split(" — ", 1)
+            msg = msg_detail[0]
+            detail = msg_detail[1] if len(msg_detail) > 1 else ""
+            items += (
+                f'<div class="diag-item">'
+                f'<span class="code {code_cls}">{code}</span>'
+                f" {msg}"
+                f'<div class="detail">{detail}</div>'
+                f"</div>"
+            )
+        diag_html = (
+            f'<div class="diag-box {box_cls}">'
+            f"<h3>⚠ {title}：{len(result.warnings)} 个问题</h3>"
+            f"{items}</div>"
+        )
+
     pf_val = m["profit_factor"]
     pf_text = f"{pf_val:.2f}" if isinstance(pf_val, float) and pf_val != float("inf") else "∞"
 
@@ -388,6 +438,8 @@ def _render_html(
 </header>
 
 {risk_notice}
+
+{diag_html}
 
 <section class="cards">
 <div class="card">
