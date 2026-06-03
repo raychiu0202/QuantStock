@@ -1,16 +1,17 @@
-"""FastAPI Web 应用 — 回测结果可视化。
+"""FastAPI Web 应用 — 回测结果可视化 + 模拟盘信号推送。
 
-极简界面，展示策略回测结果和对比。
+极简界面，展示策略回测结果、对比和实时信号。
 
 启动方式：uv run python -m qs.web.app
 """
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from typing import Any
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 
 from qs.commons.types import Symbol
@@ -18,11 +19,18 @@ from qs.execution.evaluator import BacktestEvaluator
 from qs.execution.runner import BacktestRunner
 from qs.market.feed import ParquetDataFeed
 from qs.market.types import Timeframe
+from qs.simulation.paper_engine import PaperEngine
 from qs.storage.parquet_store import ParquetStore
 from qs.storage.paths import StoragePath
 from qs.strategy.base import Strategy
 
 app = FastAPI(title="qs — A股量化回测系统")
+
+# WebSocket 连接管理
+_ws_clients: list[WebSocket] = []
+
+# 最近信号缓存
+_recent_signals: list[dict] = []
 
 _STRATEGIES = {
     "trend_breakout": "趋势突破",
@@ -569,5 +577,169 @@ async def live_page(
 <table>
 <tr><th>标的</th><th>开盘</th><th>最高</th><th>最低</th><th>收盘</th><th>涨跌</th><th>成交量</th><th>日期</th></tr>
 {rows}
+</table></div>
+</body></html>"""
+
+
+@app.websocket("/ws/signals")
+async def ws_signals(websocket: WebSocket) -> None:
+    """WebSocket 信号推送。"""
+    await websocket.accept()
+    _ws_clients.append(websocket)
+    # 先发送缓存的历史信号
+    for sig in _recent_signals:
+        await websocket.send_json(sig)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        _ws_clients.remove(websocket)
+
+
+async def _broadcast_signal(signal_dict: dict) -> None:
+    """广播信号到所有 WebSocket 客户端。"""
+    for ws in _ws_clients:
+        try:
+            await ws.send_json(signal_dict)
+        except Exception:
+            _ws_clients.remove(ws)
+
+
+@app.get("/api/scan")
+async def api_scan(
+    strategy: str = Query("combined"),
+    start: str = Query("2023-01-01"),
+    end: str = Query("2025-12-31"),
+):
+    """扫描所有标的，返回最新信号。"""
+    from qs.strategy.builtin.bollinger_revert import BollingerRevertStrategy
+    from qs.strategy.builtin.combined import CombinedStrategy
+    from qs.strategy.builtin.trend_breakout import TrendBreakoutStrategy
+
+    strategy_map: dict[str, Callable[[], Strategy]] = {
+        "trend_breakout": lambda: TrendBreakoutStrategy(
+            breakout_period=15, volume_ratio_threshold=1.5, stop_period=10
+        ),
+        "bollinger_revert": BollingerRevertStrategy,
+        "combined": CombinedStrategy,
+    }
+
+    if strategy not in strategy_map:
+        return {"error": f"未知策略: {strategy}"}
+
+    symbols = [s["symbol"] for s in _get_available_symbols()]
+    engine = PaperEngine(strategy_map[strategy], _STRATEGIES.get(strategy, strategy))
+
+    # 异步执行扫描（避免阻塞事件循环）
+    loop = asyncio.get_event_loop()
+    signals = await loop.run_in_executor(None, lambda: engine.scan_all(symbols, start, end))
+
+    # 转为 dict 并广播
+    result = []
+    for sig in signals:
+        d = {
+            "symbol": sig.symbol,
+            "strategy": sig.strategy,
+            "direction": sig.direction,
+            "quantity": sig.quantity,
+            "reason": sig.reason,
+            "price": sig.price,
+            "timestamp": str(sig.timestamp)[:19],
+            "scanned_at": str(sig.scanned_at)[:19],
+        }
+        result.append(d)
+        _recent_signals.append(d)
+        await _broadcast_signal(d)
+
+    # 限制缓存大小
+    while len(_recent_signals) > 200:
+        _recent_signals.pop(0)
+
+    return {"count": len(result), "signals": result}
+
+
+@app.get("/simulation", response_class=HTMLResponse)
+async def simulation_page(
+    strategy: str = Query("combined"),
+    start: str = Query("2023-01-01"),
+    end: str = Query("2025-12-31"),
+):
+    """模拟盘信号页面。"""
+    strat_opts = "".join(
+        f'<option value="{k}"{" selected" if k == strategy else ""}>{v}</option>'
+        for k, v in _STRATEGIES.items()
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>模拟盘信号</title>
+<style>{_CSS}</style>
+<script>
+let ws = null;
+function connect() {{
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(proto + '://' + location.host + '/ws/signals');
+  ws.onmessage = function(e) {{
+    const sig = JSON.parse(e.data);
+    addSignalRow(sig);
+  }};
+  ws.onclose = function() {{ setTimeout(connect, 3000); }};
+}}
+function addSignalRow(sig) {{
+  const tbody = document.getElementById('signals');
+  const dir_color = sig.direction === 'buy' ? '#22c55e' : '#ef4444';
+  const dir_text = sig.direction === 'buy' ? '买入' : '卖出';
+  const row = document.createElement('tr');
+  row.innerHTML = '<td>' + sig.scanned_at + '</td>'
+    + '<td><a href="/backtest?symbol=' + sig.symbol + '&strategy=' + sig.strategy + '">'
+    + sig.symbol + '</a></td>'
+    + '<td>' + sig.strategy + '</td>'
+    + '<td style="color:' + dir_color + '">' + dir_text + '</td>'
+    + '<td>' + sig.quantity + '</td>'
+    + '<td>' + sig.price.toFixed(2) + '</td>'
+    + '<td>' + sig.reason + '</td>';
+  tbody.insertBefore(row, tbody.firstChild);
+  document.getElementById('count').textContent = tbody.children.length;
+}}
+function startScan() {{
+  document.getElementById('status').textContent = '扫描中...';
+  const params = new URLSearchParams({{
+    strategy: document.getElementById('strategy').value,
+    start: document.getElementById('start').value,
+    end: document.getElementById('end').value,
+  }});
+  fetch('/api/scan?' + params)
+    .then(r => r.json())
+    .then(data => {{
+      if (data.error) {{
+        document.getElementById('status').textContent = data.error;
+        return;
+      }}
+      data.signals.forEach(sig => addSignalRow(sig));
+      document.getElementById('status').textContent =
+        '完成：' + data.count + ' 条信号';
+    }})
+    .catch(e => {{
+      document.getElementById('status').textContent = '错误: ' + e;
+    }});
+}}
+connect();
+</script></head><body>
+<h1><a href="/">模拟盘信号</a></h1>
+<div class="card">
+<div class="grid">
+<div><label>策略</label><select id="strategy">{strat_opts}</select></div>
+<div><label>起始日</label><input id="start" value="{start}" type="date"></div>
+<div><label>结束日</label><input id="end" value="{end}" type="date"></div>
+<div><label>&nbsp;</label><button onclick="startScan()">扫描信号</button></div>
+</div></div>
+<div class="card">
+<h3 style="margin-bottom:0.5rem;font-weight:400;">
+信号列表（共 <span id="count">0</span> 条）
+<span id="status" style="color:#888;margin-left:1rem;"></span>
+</h3>
+<table>
+<tr><th>时间</th><th>标的</th><th>策略</th><th>方向</th><th>数量</th><th>价格</th><th>原因</th></tr>
+<tbody id="signals"></tbody>
 </table></div>
 </body></html>"""
