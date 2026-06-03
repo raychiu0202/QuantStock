@@ -92,6 +92,14 @@ def run_backtest(
         from qs.strategy.builtin.trend_breakout import TrendBreakoutStrategy
 
         runner = runner.strategy(TrendBreakoutStrategy())
+    elif strategy_name == "bollinger_revert":
+        from qs.strategy.builtin.bollinger_revert import BollingerRevertStrategy
+
+        runner = runner.strategy(BollingerRevertStrategy())
+    elif strategy_name == "combined":
+        from qs.strategy.builtin.combined import CombinedStrategy
+
+        runner = runner.strategy(CombinedStrategy())
     else:
         raise click.BadParameter(f"未知策略: {strategy_name}", param_hint="--strategy")
 
@@ -164,6 +172,14 @@ def batch_backtest(
         from qs.strategy.builtin.ma_cross import MACrossStrategy
 
         strategy = MACrossStrategy()
+    elif strategy_name == "bollinger_revert":
+        from qs.strategy.builtin.bollinger_revert import BollingerRevertStrategy
+
+        strategy = BollingerRevertStrategy()
+    elif strategy_name == "combined":
+        from qs.strategy.builtin.combined import CombinedStrategy
+
+        strategy = CombinedStrategy()
     else:
         raise click.BadParameter(f"未知策略: {strategy_name}", param_hint="--strategy")
 
