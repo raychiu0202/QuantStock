@@ -36,6 +36,7 @@ _STRATEGIES = {
     "trend_breakout": "趋势突破",
     "bollinger_revert": "布林带均值回归",
     "combined": "双策略组合",
+    "momentum": "动量策略",
 }
 
 _CSS = """
@@ -82,6 +83,7 @@ def _run_backtest(symbol: str, start: str, end: str, strategy_name: str) -> dict
     """执行单次回测。"""
     from qs.strategy.builtin.bollinger_revert import BollingerRevertStrategy
     from qs.strategy.builtin.combined import CombinedStrategy
+    from qs.strategy.builtin.momentum import MomentumStrategy
     from qs.strategy.builtin.trend_breakout import TrendBreakoutStrategy
 
     strategy_map: dict[str, Callable[[], Strategy]] = {
@@ -90,6 +92,7 @@ def _run_backtest(symbol: str, start: str, end: str, strategy_name: str) -> dict
         ),
         "bollinger_revert": BollingerRevertStrategy,
         "combined": CombinedStrategy,
+        "momentum": MomentumStrategy,
     }
 
     if strategy_name not in strategy_map:
@@ -614,6 +617,7 @@ async def api_scan(
     """扫描所有标的，返回最新信号。"""
     from qs.strategy.builtin.bollinger_revert import BollingerRevertStrategy
     from qs.strategy.builtin.combined import CombinedStrategy
+    from qs.strategy.builtin.momentum import MomentumStrategy
     from qs.strategy.builtin.trend_breakout import TrendBreakoutStrategy
 
     strategy_map: dict[str, Callable[[], Strategy]] = {
@@ -622,6 +626,7 @@ async def api_scan(
         ),
         "bollinger_revert": BollingerRevertStrategy,
         "combined": CombinedStrategy,
+        "momentum": MomentumStrategy,
     }
 
     if strategy not in strategy_map:
