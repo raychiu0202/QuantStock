@@ -1,10 +1,10 @@
-"""StockScreener — 从指数成分股中筛选候选标的。
+"""StockScreener — 从指数成分股中筛选适合趋势策略的候选标的。
 
 筛选流程：
 1. 获取沪深300 + 中证500 成分股（~800 只，流动性已保证）
-2. 拉取近期日线，计算均价、日均成交额
-3. 按股价/成交额/IPO 日期过滤
-4. 返回候选列表
+2. 拉取近期日线，计算波动率、振幅、趋势斜率等特征
+3. 多维过滤：股价/成交额/波动率/趋势强度
+4. 返回候选列表（按趋势得分排序）
 
 数据源：baostock（证券宝），无需注册。
 
@@ -32,6 +32,8 @@ class ScreenerCandidate:
     name: str
     close: float
     avg_amount: float
+    volatility: float
+    trend_slope: float
     ipo_date: str
 
 
@@ -52,12 +54,14 @@ def _get_index_constituents() -> list[tuple[str, str]]:
     return result
 
 
-def _fetch_recent_data(
+def _fetch_stock_features(
     code: str,
-    days: int = 20,
-) -> tuple[float, float] | None:
-    """拉取最近 N 天日线，返回 (最新收盘价, 日均成交额) 或 None。"""
-    # 用一个足够大的窗口取最近数据
+    lookback_days: int = 60,
+) -> dict[str, float] | None:
+    """拉取近期日线并计算特征值。
+
+    返回 dict 含: close, avg_amount, volatility, trend_slope, price_range
+    """
     rs = bs.query_history_k_data_plus(
         code,
         "date,close,volume,amount",
@@ -70,17 +74,38 @@ def _fetch_recent_data(
     while rs.next():
         rows.append(rs.get_row_data())
 
-    if len(rows) < 5:
+    if len(rows) < lookback_days:
         return None
 
-    recent = rows[-days:]
+    recent = rows[-lookback_days:]
     try:
-        close = float(recent[-1][1])
-        avg_amount = sum(float(r[3]) for r in recent) / len(recent)
+        closes = [float(r[1]) for r in recent]
+        amounts = [float(r[3]) for r in recent]
     except (ValueError, IndexError):
         return None
 
-    return close, avg_amount
+    close = closes[-1]
+    avg_amount = sum(amounts) / len(amounts)
+
+    # 波动率：日收益率标准差
+    daily_returns = [(closes[i] - closes[i - 1]) / closes[i - 1] for i in range(1, len(closes))]
+    if not daily_returns:
+        return None
+    mean_ret = sum(daily_returns) / len(daily_returns)
+    volatility = (sum((r - mean_ret) ** 2 for r in daily_returns) / len(daily_returns)) ** 0.5
+
+    # 趋势斜率：(末段均价 - 前段均价) / 前段均价
+    mid = len(closes) // 2
+    front_avg = sum(closes[:mid]) / mid
+    back_avg = sum(closes[mid:]) / (len(closes) - mid)
+    trend_slope = (back_avg - front_avg) / front_avg if front_avg > 0 else 0.0
+
+    return {
+        "close": close,
+        "avg_amount": avg_amount,
+        "volatility": volatility,
+        "trend_slope": trend_slope,
+    }
 
 
 def _get_ipo_date(code: str) -> str:
@@ -98,14 +123,14 @@ def _baostock_code_to_symbol(code: str) -> str:
 
 
 class StockScreener:
-    """从指数成分股中筛选候选标的。
+    """从指数成分股中筛选适合趋势策略的候选标的。
 
     使用方式::
 
         screener = StockScreener()
         candidates = screener.screen()
         for c in candidates:
-            print(f"{c.symbol} {c.name} 价格={c.close} 日均额={c.avg_amount / 1e8:.1f}亿")
+            print(f"{c.symbol} {c.name} 波动={c.volatility:.4f} 趋势={c.trend_slope:.1%}")
     """
 
     def __init__(
@@ -114,54 +139,59 @@ class StockScreener:
         min_price: float = 5.0,
         max_price: float = 50.0,
         min_avg_amount: float = 3e7,  # 3000 万
-        min_trading_days: int = 250,
-        recent_days: int = 20,
+        min_volatility: float = 0.020,  # 日波动率下限
+        min_trend_slope: float = 0.10,  # 趋势斜率下限 10%
+        lookback_days: int = 60,
         request_delay: float = 0.1,
     ) -> None:
         self._min_price = min_price
         self._max_price = max_price
         self._min_avg_amount = min_avg_amount
-        self._min_trading_days = min_trading_days
-        self._recent_days = recent_days
+        self._min_volatility = min_volatility
+        self._min_trend_slope = min_trend_slope
+        self._lookback_days = lookback_days
         self._delay = request_delay
 
     def screen(self) -> list[ScreenerCandidate]:
-        """执行筛选，返回候选标的列表。"""
+        """执行筛选，返回候选标的列表（按趋势斜率降序）。"""
         try:
             bs.login()
 
-            # 1. 获取指数成分股
             constituents = _get_index_constituents()
             total = len(constituents)
 
-            # 2. 逐只拉数据并筛选
             candidates: list[ScreenerCandidate] = []
             for i, (code, name) in enumerate(constituents):
-                # 拉近期 K 线
-                data = _fetch_recent_data(code, self._recent_days)
-                if data is None:
+                features = _fetch_stock_features(code, self._lookback_days)
+                if features is None:
                     continue
-                close, avg_amount = data
 
                 # 价格过滤
-                if not self._min_price <= close <= self._max_price:
+                if not self._min_price <= features["close"] <= self._max_price:
                     continue
 
                 # 成交额过滤
-                if avg_amount < self._min_avg_amount:
+                if features["avg_amount"] < self._min_avg_amount:
                     continue
 
-                # 上市天数过滤（用近期数据量近似）
-                # 更精确：查 IPO 日期
-                ipo_date = _get_ipo_date(code)
+                # 波动率过滤
+                if features["volatility"] < self._min_volatility:
+                    continue
 
+                # 趋势斜率过滤
+                if features["trend_slope"] < self._min_trend_slope:
+                    continue
+
+                ipo_date = _get_ipo_date(code)
                 symbol_str = _baostock_code_to_symbol(code)
                 candidates.append(
                     ScreenerCandidate(
                         symbol=Symbol(symbol_str),
                         name=name,
-                        close=close,
-                        avg_amount=avg_amount,
+                        close=features["close"],
+                        avg_amount=features["avg_amount"],
+                        volatility=features["volatility"],
+                        trend_slope=features["trend_slope"],
                         ipo_date=ipo_date,
                     )
                 )
@@ -174,4 +204,6 @@ class StockScreener:
         finally:
             bs.logout()
 
+        # 按趋势斜率降序排列
+        candidates.sort(key=lambda c: c.trend_slope, reverse=True)
         return candidates
