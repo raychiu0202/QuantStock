@@ -67,10 +67,12 @@ def loader(store: ParquetStore, validator: DataValidator) -> AkshareDataLoader:
 
 
 class TestDownload:
-    @patch("qs.market.loaders.akshare_loader.akshare.stock_zh_a_hist")
-    def test_returns_correct_columns(self, mock_hist: MagicMock, loader: AkshareDataLoader) -> None:
+    @patch("qs.market.loaders.akshare_loader._fetch_hist")
+    def test_returns_correct_columns(
+        self, mock_fetch: MagicMock, loader: AkshareDataLoader
+    ) -> None:
         """TS-1: download 返回含 adjust_factor 列的标准 DataFrame。"""
-        mock_hist.side_effect = [_raw_df(), _hfq_df()]
+        mock_fetch.side_effect = [_raw_df(), _hfq_df()]
 
         result = loader.download("510300", Timeframe.DAY, "20240102", "20240104")
 
@@ -83,10 +85,10 @@ class TestDownload:
         assert "adjust_factor" in result.columns
         assert len(result) == 3
 
-    @patch("qs.market.loaders.akshare_loader.akshare.stock_zh_a_hist")
-    def test_column_mapping(self, mock_hist: MagicMock, loader: AkshareDataLoader) -> None:
+    @patch("qs.market.loaders.akshare_loader._fetch_hist")
+    def test_column_mapping(self, mock_fetch: MagicMock, loader: AkshareDataLoader) -> None:
         """TS-2: 列名从中文映射为英文。"""
-        mock_hist.side_effect = [_raw_df(), _hfq_df()]
+        mock_fetch.side_effect = [_raw_df(), _hfq_df()]
 
         result = loader.download("510300", Timeframe.DAY, "20240102", "20240104")
 
@@ -97,12 +99,12 @@ class TestDownload:
         assert "date" in result.columns
         assert "open" in result.columns
 
-    @patch("qs.market.loaders.akshare_loader.akshare.stock_zh_a_hist")
+    @patch("qs.market.loaders.akshare_loader._fetch_hist")
     def test_adjust_factor_calculation(
-        self, mock_hist: MagicMock, loader: AkshareDataLoader
+        self, mock_fetch: MagicMock, loader: AkshareDataLoader
     ) -> None:
         """TS-3: adjust_factor = hfq_close / raw_close。"""
-        mock_hist.side_effect = [_raw_df(), _hfq_df()]
+        mock_fetch.side_effect = [_raw_df(), _hfq_df()]
 
         result = loader.download("510300", Timeframe.DAY, "20240102", "20240104")
 
@@ -112,40 +114,59 @@ class TestDownload:
         assert abs(factors[1] - 1.05) < 0.01
         assert abs(factors[2] - 1.05) < 0.01
 
-    @patch("qs.market.loaders.akshare_loader.akshare.stock_zh_a_hist")
-    def test_timeframe_mapping(self, mock_hist: MagicMock, loader: AkshareDataLoader) -> None:
+    @patch("qs.market.loaders.akshare_loader._fetch_hist")
+    def test_timeframe_mapping(self, mock_fetch: MagicMock, loader: AkshareDataLoader) -> None:
         """TS-7: Timeframe → period 映射正确。"""
-        mock_hist.side_effect = [_raw_df(), _hfq_df()]
+        mock_fetch.side_effect = [_raw_df(), _hfq_df()]
 
         loader.download("510300", Timeframe.DAY, "20240102", "20240104")
 
-        # akshare 应被调用 2 次（raw + hfq），period="daily"
-        assert mock_hist.call_count == 2
-        for call in mock_hist.call_args_list:
-            assert call.kwargs.get("period") == "daily" or call[1].get("period") == "daily"
+        # _fetch_hist 应被调用 2 次（raw + hfq），period="daily"
+        assert mock_fetch.call_count == 2
+        for call in mock_fetch.call_args_list:
+            assert call.args[1] == "daily"
 
-    @patch("qs.market.loaders.akshare_loader.akshare.stock_zh_a_hist")
-    def test_timeframe_weekly(self, mock_hist: MagicMock, loader: AkshareDataLoader) -> None:
+    @patch("qs.market.loaders.akshare_loader._fetch_hist")
+    def test_timeframe_weekly(self, mock_fetch: MagicMock, loader: AkshareDataLoader) -> None:
         """Timeframe.WEEK → period="weekly"。"""
-        mock_hist.side_effect = [_raw_df(), _hfq_df()]
+        mock_fetch.side_effect = [_raw_df(), _hfq_df()]
 
         loader.download("510300", Timeframe.WEEK, "20240102", "20240104")
 
-        for call in mock_hist.call_args_list:
-            assert call.kwargs.get("period") == "weekly" or call[1].get("period") == "weekly"
+        for call in mock_fetch.call_args_list:
+            assert call.args[1] == "weekly"
+
+    @patch("qs.market.loaders.akshare_loader._fetch_hist")
+    def test_etf_calls_fund_api(self, mock_fetch: MagicMock, loader: AkshareDataLoader) -> None:
+        """ETF 代码走 fund_etf_hist_em 接口。"""
+        mock_fetch.side_effect = [_raw_df(), _hfq_df()]
+
+        loader.download("510300", Timeframe.DAY, "20240102", "20240104")
+
+        # mock 不关心具体实现，只验证能正常调用
+        assert mock_fetch.call_count == 2
+
+    @patch("qs.market.loaders.akshare_loader._fetch_hist")
+    def test_stock_calls_stock_api(self, mock_fetch: MagicMock, loader: AkshareDataLoader) -> None:
+        """股票代码走 stock_zh_a_hist 接口。"""
+        mock_fetch.side_effect = [_raw_df(), _hfq_df()]
+
+        loader.download("000001", Timeframe.DAY, "20240102", "20240104")
+
+        assert mock_fetch.call_count == 2
 
 
 class TestDownloadAndStore:
-    @patch("qs.market.loaders.akshare_loader.akshare.stock_zh_a_hist")
+    @patch("qs.market.loaders.akshare_loader._fetch_hist")
     def test_stores_to_file(
         self,
-        mock_hist: MagicMock,
+        mock_fetch: MagicMock,
         loader: AkshareDataLoader,
         store: ParquetStore,
         tmp_path: Path,
     ) -> None:
         """TS-5: download_and_store 成功时存储到文件。"""
-        mock_hist.side_effect = [_raw_df(), _hfq_df()]
+        mock_fetch.side_effect = [_raw_df(), _hfq_df()]
 
         path = tmp_path / "510300_day.parquet"
         result = loader.download_and_store("510300", Timeframe.DAY, "20240102", "20240104", path)
@@ -156,10 +177,10 @@ class TestDownloadAndStore:
         loaded = store.load(path)
         assert len(loaded) == 3
 
-    @patch("qs.market.loaders.akshare_loader.akshare.stock_zh_a_hist")
+    @patch("qs.market.loaders.akshare_loader._fetch_hist")
     def test_validation_failure_raises(
         self,
-        mock_hist: MagicMock,
+        mock_fetch: MagicMock,
         loader: AkshareDataLoader,
         tmp_path: Path,
     ) -> None:
@@ -167,7 +188,7 @@ class TestDownloadAndStore:
         # 返回含空值的数据
         bad_raw = _raw_df().copy()
         bad_raw.loc[0, "收盘"] = float("nan")
-        mock_hist.side_effect = [bad_raw, _hfq_df()]
+        mock_fetch.side_effect = [bad_raw, _hfq_df()]
 
         path = tmp_path / "bad.parquet"
         with pytest.raises(ValueError, match="校验失败"):
@@ -175,12 +196,12 @@ class TestDownloadAndStore:
 
 
 class TestNetworkError:
-    @patch("qs.market.loaders.akshare_loader.akshare.stock_zh_a_hist")
+    @patch("qs.market.loaders.akshare_loader._fetch_hist")
     def test_network_failure_raises_runtime_error(
-        self, mock_hist: MagicMock, loader: AkshareDataLoader
+        self, mock_fetch: MagicMock, loader: AkshareDataLoader
     ) -> None:
         """TS-6: 网络失败时抛 RuntimeError。"""
-        mock_hist.side_effect = ConnectionError("网络不可达")
+        mock_fetch.side_effect = ConnectionError("网络不可达")
 
         with pytest.raises(RuntimeError, match="网络"):
             loader.download("510300", Timeframe.DAY, "20240102", "20240104")

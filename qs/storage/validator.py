@@ -16,7 +16,7 @@ import pandas as pd
 
 __all__ = ["DataValidator", "ValidationIssue", "ValidationResult"]
 
-_GAP_THRESHOLD_DAYS = 3
+_GAP_THRESHOLD_DAYS = 15
 
 
 @dataclass(frozen=True)

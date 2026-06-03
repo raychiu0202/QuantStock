@@ -53,7 +53,7 @@ def download(symbol: str, start: str, end: str, timeframe: str) -> None:
 
     start_fmt = start.replace("-", "")
     end_fmt = end.replace("-", "")
-    df = loader.download(symbol, tf_enum, start_fmt, end_fmt)
+    df = loader.download_and_store(symbol, tf_enum, start_fmt, end_fmt, raw_path)
     click.echo(f"下载完成，共 {len(df)} 条记录 → {raw_path}")
 
 
