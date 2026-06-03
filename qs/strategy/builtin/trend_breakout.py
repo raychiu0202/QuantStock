@@ -58,6 +58,7 @@ class TrendBreakoutStrategy(Strategy):
         week_sma_mid: int = 10,
         week_sma_long: int = 20,
         risk_per_trade_pct: float = 0.02,
+        trailing_stop_pct: float = 0.05,
     ) -> None:
         super().__init__()
         if breakout_period <= 0:
@@ -68,6 +69,8 @@ class TrendBreakoutStrategy(Strategy):
             raise ValueError(f"volume_ratio_threshold 必须 > 0，当前 {volume_ratio_threshold}")
         if not 0 < risk_per_trade_pct <= 1:
             raise ValueError(f"risk_per_trade_pct 必须 (0, 1]，当前 {risk_per_trade_pct}")
+        if not 0 < trailing_stop_pct <= 1:
+            raise ValueError(f"trailing_stop_pct 必须 (0, 1]，当前 {trailing_stop_pct}")
 
         self._breakout_period = breakout_period
         self._stop_period = stop_period
@@ -75,6 +78,7 @@ class TrendBreakoutStrategy(Strategy):
         self._volume_ma_period = volume_ma_period
         self._volume_ratio_threshold = volume_ratio_threshold
         self._risk_per_trade_pct = risk_per_trade_pct
+        self._trailing_stop_pct = trailing_stop_pct
 
         # 周线 SMA 参数
         self._week_sma_short_p = week_sma_short
@@ -98,6 +102,8 @@ class TrendBreakoutStrategy(Strategy):
 
         # 持仓状态
         self._in_position = False
+        self._entry_price: float | None = None
+        self._highest_since_entry: float | None = None
 
     def on_start(self) -> None:
         self._breakout_channel = HighLowChannel(self._breakout_period)
@@ -128,6 +134,10 @@ class TrendBreakoutStrategy(Strategy):
 
         # ── 3. 累积周线 ──
         self._accumulate_weekly(bar)
+
+        # ── 3.5 更新持仓期间最高价 ──
+        if self._in_position and self._highest_since_entry is not None:
+            self._highest_since_entry = max(self._highest_since_entry, bar.high)
 
         # ── 4. 交易逻辑（用前一期的高低价判断）──
         if not self._in_position:
@@ -254,6 +264,8 @@ class TrendBreakoutStrategy(Strategy):
             return
 
         self._in_position = True
+        self._entry_price = bar.close
+        self._highest_since_entry = bar.high
         self.buy(
             f"趋势突破: close={bar.close:.2f} > {self._breakout_period}日高点={prev_highest:.2f}, "
             f"放量={bar.volume / vol_ma:.1f}倍",
@@ -263,13 +275,32 @@ class TrendBreakoutStrategy(Strategy):
     # ── 卖出逻辑 ──
 
     def _check_sell(self, bar: MarketData, prev_lowest: float | None) -> None:
-        """检查是否触发止损。"""
+        """检查是否触发止损（双轨：盈利用移动止损，亏损用固定止损）。"""
+        # 盈利中：用移动止损
+        if (
+            self._entry_price is not None
+            and bar.close > self._entry_price
+            and self._highest_since_entry is not None
+        ):
+            trailing_line = self._highest_since_entry * (1 - self._trailing_stop_pct)
+            if bar.close < trailing_line:
+                highest = self._highest_since_entry
+                self._in_position = False
+                self._entry_price = None
+                self._highest_since_entry = None
+                self.sell(
+                    f"移动止损: close={bar.close:.2f} < 最高{highest:.2f}×"
+                    f"{1 - self._trailing_stop_pct:.0%}={trailing_line:.2f}",
+                )
+                return
+
+        # 亏损或持平：用固定止损
         if prev_lowest is None:
             return
-
-        # 跌破前一期的 N 日最低价 → 止损卖出
         if bar.close < prev_lowest:
             self._in_position = False
+            self._entry_price = None
+            self._highest_since_entry = None
             self.sell(
                 f"跌破止损: close={bar.close:.2f} < {self._stop_period}日低点={prev_lowest:.2f}",
             )

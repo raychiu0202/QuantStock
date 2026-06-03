@@ -40,49 +40,28 @@ class BatchResult:
     num_trades: int
     win_rate: float
     annual_return: float
+    alpha: float
+    grade: str
+    summary: str
 
 
-def _extract_metrics(result: BacktestResult) -> BatchResult:
-    """从 BacktestResult 提取关键指标。"""
-    pf = result.portfolio
-    initial = pf.initial_cash
-    final = pf.current_equity
-    total_return = (final / initial - 1) * 100
+def _extract_metrics(result: BacktestResult, benchmark_return: float = 0.0) -> BatchResult:
+    """从 BacktestResult 提取关键指标 + 评级。"""
+    from qs.execution.evaluator import BacktestEvaluator
 
-    # 最大回撤
-    max_dd = 0.0
-    peak = initial
-    for snap in pf.equity_curve:
-        if snap.total_equity > peak:
-            peak = snap.total_equity
-        dd = (peak - snap.total_equity) / peak * 100
-        if dd > max_dd:
-            max_dd = dd
-
-    # 胜率
-    sells = [t for t in pf.trades if t.side == "sell"]
-    wins = 0
-    for i, sell in enumerate(sells):
-        # 找对应的买入
-        buys = [t for t in pf.trades if t.side == "buy"]
-        if i < len(buys):
-            buy_cost = buys[i].price * buys[i].quantity + buys[i].commission
-            sell_rev = sell.price * sell.quantity - sell.commission - sell.stamp_duty
-            if sell_rev > buy_cost:
-                wins += 1
-    win_rate = (wins / len(sells) * 100) if sells else 0.0
-
-    # 年化收益
-    days = result.bars_processed
-    annual_ret = ((final / initial) ** (245 / days) - 1) * 100 if days > 0 else 0.0
+    evaluator = BacktestEvaluator()
+    report = evaluator.evaluate(result, benchmark_return=benchmark_return)
 
     return BatchResult(
         symbol=str(result.config.symbol),
-        total_return=round(total_return, 2),
-        max_drawdown=round(max_dd, 2),
-        num_trades=len(pf.trades),
-        win_rate=round(win_rate, 2),
-        annual_return=round(annual_ret, 2),
+        total_return=report.total_return,
+        max_drawdown=report.max_drawdown,
+        num_trades=report.num_trades,
+        win_rate=report.win_rate,
+        annual_return=report.annual_return,
+        alpha=report.alpha,
+        grade=report.grade,
+        summary=report.summary,
     )
 
 
@@ -219,22 +198,26 @@ class BatchRunner:
             writer.writerow(
                 [
                     "symbol",
+                    "grade",
                     "total_return%",
                     "max_drawdown%",
                     "num_trades",
                     "win_rate%",
                     "annual_return%",
+                    "alpha%",
                 ]
             )
             for r in results:
                 writer.writerow(
                     [
                         r.symbol,
+                        r.grade,
                         r.total_return,
                         r.max_drawdown,
                         r.num_trades,
                         r.win_rate,
                         r.annual_return,
+                        r.alpha,
                     ]
                 )
 

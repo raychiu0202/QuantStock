@@ -183,10 +183,11 @@ def batch_backtest(
     results = runner.run()
 
     click.echo(f"\n=== 批量回测完成，共 {len(results)} 只标的 ===")
-    click.echo(f"{'标的':<8} {'收益率':>8} {'回撤':>8} {'交易数':>6} {'胜率':>6} {'年化':>8}")
-    click.echo("-" * 50)
+    click.echo("标的     评级   收益率     回撤   交易   胜率     年化     超额")
+    click.echo("-" * 60)
     for r in results:
         click.echo(
-            f"{r.symbol:<8} {r.total_return:>+7.2f}% {r.max_drawdown:>7.2f}% "
-            f"{r.num_trades:>5} {r.win_rate:>5.1f}% {r.annual_return:>+7.2f}%"
+            f"{r.symbol:<8} {r.grade:>4} {r.total_return:>+7.2f}% "
+            f"{r.max_drawdown:>7.2f}% {r.num_trades:>3} {r.win_rate:>5.1f}% "
+            f"{r.annual_return:>+7.2f}% {r.alpha:>+7.2f}%"
         )
