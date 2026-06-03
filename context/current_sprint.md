@@ -4,32 +4,39 @@
 
 ---
 
-## 当前 Sprint：Sprint 5（策略 + 引擎）
+## 当前 Sprint：Sprint 6（报告 + 应用编排）
 
-> 来源：roadmap.md §5 / §11
-> 目标：策略基类 + 演示策略 + 回测引擎完成；内部能跑通完整回测。
+> 来源：roadmap.md §6~7 / §11
+> 目标：报告器完成（CSV + HTML）；应用编排完成（一站式函数 + Builder）。
 
 ### 状态
 
 ✅ **完成**
 
-### Sprint 5 排班
+### Sprint 6 排班
 
 | Task ID | 名称 | 行数 | 状态 |
 |---|---|---|---|
-| T3.1.3 | PortfolioView（只读视图）+ 单测 | ~200 | ✅ 完成 |
-| T4.2.1 | Strategy 抽象基类（on_bar/buy/sell）+ 单测 | ~350 | ✅ 完成 |
-| T4.2.2 | MACrossStrategy（双均线交叉演示）+ 单测 | ~250 | ✅ 完成 |
-| T5.1.1 | BacktestConfig + BacktestResult + 单测 | ~250 | ✅ 完成 |
-| T5.1.2 | BacktestEngine 主循环 + 单测 | ~500 | ✅ 完成 |
+| T6.1.1 | Reporter 抽象 + CSV formatters + 单测 | ~250 | ✅ 完成 |
+| T6.1.2 | QuantStatsReporter（HTML 报告）+ 单测 | ~250 | ✅ 完成 |
+| T7.1.1 | run_backtest() 一站式函数 + 单测 | ~300 | ✅ 完成 |
+| T7.1.2 | BacktestRunner（Builder 模式）+ 单测 | ~250 | ✅ 完成 |
 
-**Sprint 5 目标：** 策略 + 引擎完成；内部可跑回测。
+**Sprint 6 目标：** 报告 + 应用编排完成。
 
-**Sprint 5 进度：** 5/5（100%）
+**Sprint 6 进度：** 4/4（100%）
 
 ---
 
 ## 历史 Sprint 记录
+
+### Sprint 6（2026-06-03）✅ 完成
+
+4/4 Task 完成。报告+应用编排就位。296 测试全绿。
+
+### Sprint 5（2026-06-03）✅ 完成
+
+5/5 Task 完成。策略+引擎就位。278 测试全绿。
 
 ### Sprint 4（2026-06-03）✅ 完成
 
