@@ -115,3 +115,67 @@ def analyze(symbol: str, timeframe: str, output_path: str | None) -> None:
     click.echo(f"因子分析报告 → {out}")
     for ic in ic_results:
         click.echo(f"  {ic.factor_name:<25} IC={ic.mean:+.4f} IR={ic.ir:+.4f} 评级={ic.grade}")
+
+
+@factor.command("analyze-cross")
+@click.option(
+    "--universe",
+    "universe_name",
+    default="hs300",
+    help="股票池: hs300 / zz500（默认 hs300）",
+)
+@click.option("--symbols", default=None, help="自定义标的列表，逗号分隔（优先于 --universe）")
+@click.option("--timeframe", default="day", help="K 线周期（默认 day）")
+@click.option("--forward-period", default=20, type=int, help="前瞻收益窗口（默认 20）")
+def analyze_cross(
+    universe_name: str,
+    symbols: str | None,
+    timeframe: str,
+    forward_period: int,
+) -> None:
+    """截面因子分析（多股截面 IC/分层）。"""
+    from qs.factor.analysis.cross_sectional import CrossSectionalAnalyzer
+    from qs.factor.pipeline import FactorPipeline
+    from qs.factor.store import FactorStore
+    from qs.market.universe import HS300, ZZ500
+    from qs.storage.paths import StoragePath
+
+    paths = StoragePath()
+    fs = FactorStore(paths.factors_dir)
+
+    # 确定标的列表
+    if symbols:
+        sym_list = [s.strip() for s in symbols.split(",")]
+    else:
+        universe_map = {"hs300": HS300, "zz500": ZZ500}
+        factory = universe_map.get(universe_name)
+        if factory is None:
+            raise click.BadParameter(
+                f"未知股票池: {universe_name}",
+                param_hint="--universe",
+            )
+        uv = factory()
+        sym_list = [str(s) for s in uv.symbols()]
+        click.echo(f"股票池: {uv.name}，共 {len(sym_list)} 只")
+
+    # 加载面板数据
+    pipeline = FactorPipeline(fs)
+    panel = pipeline.load_panel(sym_list, timeframe, forward_period=forward_period)
+
+    if panel.n_rows == 0:
+        raise click.ClickException("无有效因子数据，请先对目标标的运行 qs factor compute")
+
+    click.echo(f"面板数据: {panel.n_symbols} 只股票, {panel.n_dates} 个日期, {panel.n_rows} 行")
+
+    # 截面 IC 分析
+    analyzer = CrossSectionalAnalyzer(min_stocks=min(10, panel.n_symbols))
+    results = analyzer.analyze_all(panel.df, panel.factor_names)
+
+    click.echo(f"\n截面因子分析结果（前 {len(results)} 个因子）:")
+    click.echo(f"{'因子':<25} {'IC均值':>8} {'IR':>8} {'胜率':>6} {'截面数':>6} {'评级':>4}")
+    click.echo("-" * 65)
+    for r in results:
+        click.echo(
+            f"{r.factor_name:<25} {r.ic_mean:>+8.4f} {r.ir:>+8.4f} "
+            f"{r.win_rate:>5.1f}% {r.n_periods:>6} {r.grade:>4}"
+        )

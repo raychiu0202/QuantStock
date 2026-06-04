@@ -90,7 +90,9 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "SIM"]
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["E501"]  # 测试允许长行
 "scripts/*" = ["E501"]  # 脚本中中文字符串不可避免超长
+"qs/web/*.py" = ["E501"]  # HTML 模板内联不可避免超长
 "qs/ml/*" = ["N803", "N806"]  # ML 领域惯用 X_train/y_train 命名
+"qs/market/universe.py" = ["N802"]  # HS300/ZZ500 是行业惯用命名
 "qs/specs/*" = []
 
 [tool.ruff.format]

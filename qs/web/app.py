@@ -24,9 +24,13 @@ from qs.storage.parquet_store import ParquetStore
 from qs.storage.paths import StoragePath
 from qs.strategy.base import Strategy
 from qs.web.dashboard import router as _dashboard_router
+from qs.web.factor_pages import router as _factor_router
+from qs.web.ml_pages import router as _ml_router
 
 app = FastAPI(title="qs — A股量化回测系统")
 app.include_router(_dashboard_router)
+app.include_router(_factor_router)
+app.include_router(_ml_router)
 
 # WebSocket 连接管理
 _ws_clients: list[WebSocket] = []

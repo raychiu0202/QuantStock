@@ -186,3 +186,92 @@ def backtest(
 
     click.echo("注意: ML backtest 需要与因子计算管道配合，此命令为简化演示。")
     click.echo("完整流程: qs factor compute → qs ml train → qs ml backtest")
+
+
+@ml.command("train-cross")
+@click.option(
+    "--universe",
+    "universe_name",
+    default="hs300",
+    help="股票池: hs300 / zz500（默认 hs300）",
+)
+@click.option("--symbols", default=None, help="自定义标的列表，逗号分隔（优先于 --universe）")
+@click.option("--timeframe", default="day", help="K 线周期（默认 day）")
+@click.option("--forward-period", default=20, type=int, help="前瞻收益窗口（默认 20）")
+@click.option("--model", "model_type", default="lightgbm", help="模型类型: lightgbm / xgboost")
+@click.option("--n-estimators", default=200, type=int, help="最大树数量（默认 200）")
+@click.option("--lr", default=0.05, type=float, help="学习率（默认 0.05）")
+@click.option("--top-n", default=10, type=int, help="输出前 N 推荐（默认 10）")
+def train_cross(
+    universe_name: str,
+    symbols: str | None,
+    timeframe: str,
+    forward_period: int,
+    model_type: str,
+    n_estimators: int,
+    lr: float,
+    top_n: int,
+) -> None:
+    """截面 ML 训练（多股数据）。"""
+    from qs.factor.pipeline import FactorPipeline
+    from qs.factor.store import FactorStore
+    from qs.market.universe import HS300, ZZ500
+    from qs.ml.cross_sectional_trainer import CrossSectionalTrainer
+    from qs.ml.types import MLConfig, ModelType
+    from qs.storage.paths import StoragePath
+
+    paths = StoragePath()
+    fs = FactorStore(paths.factors_dir)
+    mt = ModelType.LIGHTGBM if model_type == "lightgbm" else ModelType.XGBOOST
+
+    # 确定标的列表
+    if symbols:
+        sym_list = [s.strip() for s in symbols.split(",")]
+    else:
+        universe_map = {"hs300": HS300, "zz500": ZZ500}
+        factory = universe_map.get(universe_name)
+        if factory is None:
+            raise click.BadParameter(
+                f"未知股票池: {universe_name}",
+                param_hint="--universe",
+            )
+        uv = factory()
+        sym_list = [str(s) for s in uv.symbols()]
+        click.echo(f"股票池: {uv.name}，共 {len(sym_list)} 只")
+
+    # 加载面板
+    pipeline = FactorPipeline(fs)
+    panel = pipeline.load_panel(sym_list, timeframe, forward_period=forward_period)
+
+    if panel.n_rows == 0:
+        raise click.ClickException("无有效因子数据")
+
+    click.echo(f"面板数据: {panel.n_symbols} 只, {panel.n_dates} 个日期, {panel.n_rows} 行")
+
+    # 训练
+    cfg = MLConfig(
+        model_type=mt,
+        feature_columns=panel.factor_names,
+        forward_period=forward_period,
+        n_estimators=n_estimators,
+        learning_rate=lr,
+    )
+    trainer = CrossSectionalTrainer(cfg)
+    result = trainer.train(panel.df)
+
+    click.echo(f"\n训练 {mt.value} 模型:")
+    click.echo(f"  训练 R²: {result.train_score:.4f}")
+    click.echo(f"  验证 R²: {result.val_score:.4f}")
+    click.echo(f"  测试 R²: {result.test_score:.4f}")
+
+    # Top-N 推荐
+    top_scores = trainer.score(panel.df, top_n=top_n)
+    if top_scores:
+        click.echo(f"\nTop-{top_n} 推荐:")
+        for s in top_scores:
+            click.echo(f"  #{s.rank:>3} {s.symbol}  score={s.score:.6f}")
+
+    # 保存模型
+    model_path = paths.factors_dir / f"cross_{mt.value}.joblib"
+    trainer.save(model_path)
+    click.echo(f"\n模型保存到 {model_path}")
