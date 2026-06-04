@@ -154,3 +154,102 @@ class TestPaperEngine:
         assert len(signals) == 1
         assert signals[0].direction == "sell"
         assert signals[0].quantity == 200
+
+
+class TestScanBars:
+    """scan_bars() 直接传入 bars 测试。"""
+
+    def test_scan_bars_empty(self) -> None:
+        """空 bars 返回空列表。"""
+        engine = PaperEngine(lambda: MagicMock(), "test")
+        assert engine.scan_bars([]) == []
+
+    def test_scan_bars_with_signal(self) -> None:
+        """scan_bars 正确捕获最后一根 bar 的信号。"""
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        from qs.commons.signal import Signal
+        from qs.commons.types import Symbol
+        from qs.market.types import MarketData, Timeframe
+
+        tz = ZoneInfo("Asia/Shanghai")
+        bars = [
+            MarketData(
+                timestamp=datetime(2025, 6, 1, tzinfo=tz),
+                symbol=Symbol("600519"),
+                timeframe=Timeframe.DAY,
+                open=10.0,
+                high=10.5,
+                low=9.5,
+                close=10.2,
+                volume=1000,
+            ),
+            MarketData(
+                timestamp=datetime(2025, 6, 2, tzinfo=tz),
+                symbol=Symbol("600519"),
+                timeframe=Timeframe.DAY,
+                open=10.2,
+                high=10.6,
+                low=9.8,
+                close=10.5,
+                volume=2000,
+            ),
+        ]
+
+        mock_strat = MagicMock()
+
+        # 只在最后一根 bar 产生信号
+        def drain():
+            if mock_strat._current_bar is bars[-1]:
+                return [
+                    Signal(
+                        timestamp=bars[-1].timestamp,
+                        symbol=Symbol("600519"),
+                        direction="long",
+                        quantity=100,
+                        reason="scan_bars test",
+                    )
+                ]
+            return []
+
+        mock_strat.drain_signals.side_effect = drain
+
+        engine = PaperEngine(lambda: mock_strat, "scan_bars_test")
+        signals = engine.scan_bars(bars)
+
+        assert len(signals) == 1
+        assert signals[0].symbol == "600519"
+        assert signals[0].direction == "buy"
+        assert signals[0].reason == "scan_bars test"
+        assert signals[0].price == 10.5
+
+    def test_scan_bars_no_signal(self) -> None:
+        """无信号时返回空列表。"""
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        from qs.commons.types import Symbol
+        from qs.market.types import MarketData, Timeframe
+
+        tz = ZoneInfo("Asia/Shanghai")
+        bars = [
+            MarketData(
+                timestamp=datetime(2025, 6, 1, tzinfo=tz),
+                symbol=Symbol("600519"),
+                timeframe=Timeframe.DAY,
+                open=10.0,
+                high=10.5,
+                low=9.5,
+                close=10.2,
+                volume=1000,
+            ),
+        ]
+
+        mock_strat = MagicMock()
+        mock_strat.drain_signals.return_value = []
+
+        engine = PaperEngine(lambda: mock_strat, "test")
+        signals = engine.scan_bars(bars)
+
+        assert signals == []
