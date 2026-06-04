@@ -4,31 +4,33 @@
 
 ---
 
-## 当前 Sprint：Phase 2 Sprint 3（组合分析）✅ 完成
+## 当前 Sprint：Phase 2 Sprint 4（报告与 CLI）✅ 完成
 
-> 来源：Phase 2 计划 Sprint 3
-> 目标：相关性矩阵 + 业绩归因 + 组合级指标。
+> 来源：Phase 2 计划 Sprint 4
+> 目标：组合 HTML 报告 + CLI 命令 + E2E 测试。
 
 ### 状态
 
 ✅ **已完成**
 
-### Sprint 3 排班
+### Sprint 4 排班
 
 | Task | 名称 | 行数 | 状态 |
 |---|---|---|---|
-| S3-T1 | CorrelationMatrix 相关性矩阵 | ~180 | ✅ 完成 |
-| S3-T2 | PerformanceAttribution 业绩归因 | ~160 | ✅ 完成 |
-| S3-T3 | PortfolioEvaluator 组合级指标 | ~200 | ✅ 完成 |
+| S4-T1 | PortfolioReporter 组合 HTML 报告 | ~380 | ✅ 完成 |
+| S4-T2 | CLI portfolio-backtest 命令 | ~150 | ✅ 完成 |
+| S4-T3 | E2E 集成测试 | ~60 | ✅ 完成 |
 
-**测试：** 487 全绿（+32 新增），ruff + import-linter 通过。
+**测试：** 497 全绿（+10 新增），ruff + mypy 通过。
 
-### 真实数据验证结果
+### CLI 验证
 
-5 品种（茅台/五粮液/海康/宁德/科大）2 年回测 + 组合风控：
-- 总收益 +12.82%，夏普 0.41，分散化比率 1.36
-- 五粮液-茅台相关性 0.871（最强），科大-茅台 0.224（最弱）
-- 宁德时代贡献最大 (+7.89%)，五粮液微亏 (-0.06%)
+```bash
+qs portfolio-backtest --symbols 600519,000858,002415,300750 \
+  --start 2023-06-01 --end 2025-06-01 --cash 500000
+# 总收益: +14.80% | 年化: +10.49% | 夏普: 0.48 | 回撤: 19.86%
+# 报告 → data/reports/portfolio_2023-06-01_2025-06-01/portfolio_report.html
+```
 
 ---
 
