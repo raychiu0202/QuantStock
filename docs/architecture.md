@@ -8,21 +8,7 @@
 
 ---
 
-## 0. 名词速查表（架构相关）
-
-| 名词 | 大白话解释 |
-|---|---|
-| **架构（Architecture）** | 系统的高层结构——分成几块、各块怎么连接。类似"房子的户型图"。 |
-| **模块（Module / Package）** | 一组功能相近、改动原因相近的代码集合。Python 里通常对应一个目录。 |
-| **分层架构（Layered Architecture）** | 把代码按"职责"分几层：底层是基础设施，中层是领域核心，上层是应用。**上层可以调用下层，下层不能调上层**。 |
-| **DDD（Domain-Driven Design，领域驱动设计）** | 一种设计思想：把"业务概念"放在最中心，外围都是为它服务的。本项目的"业务概念"就是 MarketData / Order / Position 这些。 |
-| **依赖倒置（Dependency Inversion）** | 高层模块不直接依赖低层模块，二者都依赖"接口"。比如 Strategy 不直接依赖 SimulatedBroker，而是依赖 Broker 接口。**这样以后换实盘 Broker，Strategy 代码不用改。** |
-| **六边形架构 / 端口适配器（Hexagonal）** | DDD 的一种落地方式：核心业务定义"端口"（接口），外部系统实现"适配器"。本项目借鉴这种思想。 |
-| **API（Application Programming Interface）** | 模块对外暴露的"使用说明书"——别人只能用我公开的这些东西，不能动我内部。 |
-| **循环依赖** | A 用 B、B 用 A。**绝对禁止**，会导致无法测试、无法独立修改。 |
-| **`__init__.py`** | Python 标记"这个目录是一个包"的文件；同时也用来对外暴露包的公共 API。 |
-| **PoC（Proof of Concept）** | 概念验证——一个最小可运行的例子。 |
-| **依赖注入（Dependency Injection）** | 一个对象不自己 new 它需要的东西，而是从外面接收。比如 Engine 不自己 new Broker，而是接收构造参数 `engine = Engine(broker=...)`。**便于测试时换成 mock。** |
+> 专业术语请查阅 [术语与知识库](glossary.md)。
 
 ---
 
