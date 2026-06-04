@@ -22,7 +22,8 @@ class BacktestConfig:
     """回测配置参数。
 
     Attributes:
-        symbol: 标的代码。
+        symbol: 标的代码（单品种时使用）。
+        symbols: 多品种列表（组合回测时使用）。
         start_date: 回测起始日。
         end_date: 回测结束日。
         initial_cash: 初始资金。
@@ -36,6 +37,7 @@ class BacktestConfig:
     symbol: Symbol
     start_date: date
     end_date: date
+    symbols: tuple[Symbol, ...] = ()
     initial_cash: float = 100000.0
     strategy_name: str = ""
     strategy_params: dict[str, object] = field(default_factory=dict)

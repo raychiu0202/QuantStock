@@ -14,6 +14,7 @@ import sys
 from qs.backtest.types import BacktestConfig, BacktestResult
 from qs.broker.broker import Broker
 from qs.market.feed import DataFeed
+from qs.market.types import MarketData
 from qs.portfolio.portfolio import Portfolio
 from qs.portfolio.view import PortfolioView
 from qs.risk.base import RiskManager
@@ -67,6 +68,8 @@ class BacktestEngine:
 
         start = self._config.start_date
         end = self._config.end_date
+        _prev_date = None
+        _last_bar: MarketData | None = None
 
         for bar in self._data_feed:
             # 按日期范围过滤（跳过范围外的 bar）
@@ -75,6 +78,12 @@ class BacktestEngine:
                 continue
             if bar_date > end:
                 break
+
+            # 快照去重：只在日期变化时 snapshot（多品种同日共享一个快照）
+            if _prev_date is not None and bar_date != _prev_date and _last_bar is not None:
+                self._portfolio.snapshot(_last_bar.timestamp)
+                self._bars_processed += 1
+
             # 更新市值
             self._portfolio.update_market_price(bar.symbol, bar.close)
 
@@ -98,8 +107,12 @@ class BacktestEngine:
                 # 交易后重新更新市值（确保 snapshot 正确反映持仓）
                 self._portfolio.update_market_price(bar.symbol, bar.close)
 
-            # 拍快照
-            self._portfolio.snapshot(bar.timestamp)
+            _prev_date = bar_date
+            _last_bar = bar
+
+        # 最后一个日期的快照
+        if _last_bar is not None and not self._stopped_by_risk:
+            self._portfolio.snapshot(_last_bar.timestamp)
             self._bars_processed += 1
 
         self._strategy.on_finish()
