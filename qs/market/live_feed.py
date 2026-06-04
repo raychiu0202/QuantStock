@@ -1,7 +1,7 @@
 """LiveFeed — 实时行情数据源。
 
 使用 baostock 获取近实时日线数据，供模拟盘使用。
-Phase 2 起点：从纯回测走向实时数据。
+Phase 3：新增 LiveDataFeed，实现 DataFeed 接口。
 
 依赖约束（architecture §5）：
     market 可依赖 commons，不依赖其他业务模块。
@@ -9,9 +9,17 @@ Phase 2 起点：从纯回测走向实时数据。
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
-__all__ = ["LiveQuote", "LiveFeed"]
+from qs.commons.types import Symbol
+from qs.market.types import MarketData, Timeframe
+
+__all__ = ["LiveDataFeed", "LiveQuote", "LiveFeed"]
+
+_SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
 @dataclass(frozen=True)
@@ -122,3 +130,107 @@ class LiveFeed:
 
             bs.logout()
             self._baostock_logged_in = False
+
+
+class LiveDataFeed:
+    """实时行情 Feed，将 LiveQuote 转为 DataFeed 迭代器接口。
+
+    供 Paper/Live 模式使用。轮询 LiveFeed 获取最新 bar，
+    当 bar 日期变化时 yield 新的 MarketData。
+
+    使用方式::
+
+        feed = LiveDataFeed(Symbol("600519"))
+        for bar in feed:
+            strategy.on_bar(bar)
+            # bar 是标准 MarketData 对象
+    """
+
+    def __init__(self, symbol: Symbol, interval: int = 60) -> None:
+        """初始化实时 Feed。
+
+        Args:
+            symbol: 标的代码。
+            interval: 轮询间隔（秒），默认 60。
+        """
+        self._symbol = symbol
+        self._interval = interval
+        self._feed = LiveFeed()
+        self._last_date: str = ""
+
+    def __iter__(self) -> Iterator[MarketData]:
+        """轮询实时行情，产出 MarketData。
+
+        当获取到新日期的 bar 时 yield，同一天不重复产出。
+        当 close() 被调用或获取失败时停止。
+        """
+        import time
+
+        while True:
+            try:
+                quote = self._feed.get_quote(str(self._symbol))
+            except Exception:
+                break
+
+            if quote is None:
+                import time
+
+                time.sleep(self._interval)
+                continue
+
+            # 只在日期变化时产出
+            if quote.timestamp[:10] != self._last_date:
+                self._last_date = quote.timestamp[:10]
+                parts = quote.timestamp[:10].split("-")
+                ts = datetime(
+                    int(parts[0]),
+                    int(parts[1]),
+                    int(parts[2]),
+                    tzinfo=_SHANGHAI,
+                )
+                yield MarketData(
+                    symbol=self._symbol,
+                    timestamp=ts,
+                    timeframe=Timeframe.DAY,
+                    open=quote.open,
+                    high=quote.high,
+                    low=quote.low,
+                    close=quote.close,
+                    volume=quote.volume,
+                )
+
+            import time
+
+            time.sleep(self._interval)
+
+    def latest(self) -> MarketData | None:
+        """获取最新 bar（单次查询，不轮询）。
+
+        Returns:
+            MarketData 或 None。
+        """
+        quote = self._feed.get_quote(str(self._symbol))
+        if quote is None:
+            return None
+
+        parts = quote.timestamp[:10].split("-")
+        ts = datetime(
+            int(parts[0]),
+            int(parts[1]),
+            int(parts[2]),
+            tzinfo=_SHANGHAI,
+        )
+        return MarketData(
+            symbol=self._symbol,
+            timestamp=ts,
+            timeframe=Timeframe.DAY,
+            open=quote.open,
+            high=quote.high,
+            low=quote.low,
+            close=quote.close,
+            volume=quote.volume,
+        )
+
+    def close(self) -> None:
+        """关闭底层连接。"""
+        self._feed.close()

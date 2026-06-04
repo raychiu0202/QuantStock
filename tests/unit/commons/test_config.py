@@ -163,3 +163,28 @@ class TestModuleDependencies:
         for prefix in forbidden:
             assert f"import {prefix}" not in source
             assert f"from {prefix}" not in source
+
+
+# ============================================================
+# Phase 3: mode 字段（TS-9）
+# ============================================================
+
+
+class TestModeField:
+    """运行模式配置。"""
+
+    def test_default_mode_is_backtest(self) -> None:
+        """TS-9a: 默认 mode 为 backtest。"""
+        s = Settings()
+        assert s.mode == "backtest"
+
+    def test_explicit_mode(self) -> None:
+        """TS-9b: 显式设置 mode。"""
+        s = Settings(mode="paper")
+        assert s.mode == "paper"
+
+    def test_env_var_mode(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """TS-9c: 环境变量 QS_MODE 覆盖。"""
+        monkeypatch.setenv("QS_MODE", "live")
+        s = Settings()
+        assert s.mode == "live"

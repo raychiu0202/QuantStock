@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     log_dir: Path = Field(default=Path.home() / ".qs" / "logs", description="日志目录")
     timezone: str = Field(default="Asia/Shanghai", description="时区（RULE-009）")
     log_level: str = Field(default="INFO", description="控制台日志级别")
+    mode: str = Field(default="backtest", description="运行模式：backtest / paper / live")
 
     @classmethod
     def settings_customise_sources(
