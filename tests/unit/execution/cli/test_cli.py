@@ -52,3 +52,33 @@ class TestRunBacktestCommand:
         runner = CliRunner()
         result = runner.invoke(cli, ["run-backtest"])
         assert result.exit_code != 0
+
+
+class TestPaperTradeCommand:
+    def test_help(self) -> None:
+        runner = CliRunner()
+        result = runner.invoke(cli, ["paper-trade", "--help"])
+        assert result.exit_code == 0
+        assert "--symbols" in result.output
+        assert "--strategy" in result.output
+        assert "--cash" in result.output
+
+    def test_missing_required_args(self) -> None:
+        runner = CliRunner()
+        result = runner.invoke(cli, ["paper-trade"])
+        assert result.exit_code != 0
+
+
+class TestLiveTradeCommand:
+    def test_help(self) -> None:
+        runner = CliRunner()
+        result = runner.invoke(cli, ["live-trade", "--help"])
+        assert result.exit_code == 0
+        assert "--symbols" in result.output
+        assert "--strategy" in result.output
+        assert "--cash" in result.output
+
+    def test_missing_required_args(self) -> None:
+        runner = CliRunner()
+        result = runner.invoke(cli, ["live-trade"])
+        assert result.exit_code != 0
