@@ -70,6 +70,7 @@ class FactorPipeline:
         timeframe: str,
         forward_period: int = 20,
         factor_columns: list[str] | None = None,
+        include_close: bool = False,
     ) -> PanelData:
         """加载多股因子数据并合并为面板。
 
@@ -78,6 +79,7 @@ class FactorPipeline:
             timeframe: K 线周期。
             forward_period: 前瞻收益率窗口（默认 20）。
             factor_columns: 指定因子列（None 则自动检测）。
+            include_close: 是否包含收盘价列（回测交易需要）。
 
         Returns:
             PanelData 包含合并后的面板。
@@ -115,6 +117,8 @@ class FactorPipeline:
 
             # 选择需要的列
             cols_to_keep = ["symbol", "date"]
+            if include_close and "close" in df.columns:
+                cols_to_keep.append("close")
             if factor_columns:
                 cols_to_keep += [c for c in factor_columns if c in df.columns]
             else:
