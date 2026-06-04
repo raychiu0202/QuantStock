@@ -11,47 +11,11 @@ from fastapi import APIRouter, Query
 from fastapi.responses import HTMLResponse
 
 from qs.storage.paths import StoragePath
+from qs.web.nav import _SHARED_CSS, _build_nav
 
 __all__ = ["router"]
 
 router = APIRouter(tags=["ml"])
-
-_NAV = """<nav style="background:#1a1a1a;padding:0.8rem 2rem;margin:-2rem -2rem 1.5rem -2rem;border-bottom:1px solid #333">
-<a href="/" style="color:#fff;font-weight:600;margin-right:2rem">qs</a>
-<a href="/" style="color:#888;margin-right:1rem">首页</a>
-<a href="/backtest" style="color:#888;margin-right:1rem">回测</a>
-<a href="/compare" style="color:#888;margin-right:1rem">对比</a>
-<a href="/factor" style="color:#888;margin-right:1rem">因子</a>
-<a href="/ml" style="color:#60a5fa;margin-right:1rem">ML选股</a>
-<a href="/live" style="color:#888;margin-right:1rem">行情</a>
-</nav>"""
-
-_CSS = """
-* { margin:0; padding:0; box-sizing:border-box; }
-body { font-family:-apple-system,BlinkMacSystemFont,sans-serif;
-  background:#0a0a0a; color:#e0e0e0; padding:2rem; }
-h1 { color:#fff; font-size:1.5rem; margin-bottom:1.5rem; font-weight:300; }
-h2 { color:#fff; font-size:1.2rem; margin-bottom:1rem; font-weight:400; }
-.card { background:#1a1a1a; border:1px solid #333; border-radius:8px;
-  padding:1.5rem; margin-bottom:1rem; }
-label { display:block; margin-bottom:0.5rem; color:#888; font-size:0.85rem; }
-select,input { width:100%; padding:0.5rem; background:#252525; color:#fff;
-  border:1px solid #444; border-radius:4px; font-size:0.95rem; }
-button { background:#2563eb; color:#fff; border:none; padding:0.7rem 2rem;
-  border-radius:4px; cursor:pointer; font-size:1rem; width:100%; margin-top:1rem; }
-button:hover { background:#1d4ed8; }
-.grid { display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:1rem; }
-table { width:100%; border-collapse:collapse; }
-th,td { padding:0.5rem; text-align:left; border-bottom:1px solid #333; font-size:0.9rem; }
-th { color:#888; font-weight:400; }
-a { color:#60a5fa; text-decoration:none; }
-.positive { color:#22c55e; }
-.negative { color:#ef4444; }
-canvas { width:100%; height:300px; }
-.metric { text-align:center; padding:1rem; background:#252525; border-radius:6px; }
-.metric .value { font-size:1.5rem; font-weight:600; color:#fff; }
-.metric .label { font-size:0.8rem; color:#888; margin-top:0.3rem; }
-"""
 
 
 def _get_saved_models() -> list[dict[str, str]]:
@@ -90,8 +54,8 @@ async def ml_page() -> Any:
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ML选股 — qs</title>
-<style>{_CSS}</style></head><body>
-{_NAV}
+<style>{_SHARED_CSS}</style></head><body>
+{_build_nav("/ml")}
 <h1>ML 选股</h1>
 <div class="card">
 <h2>已保存模型</h2>
@@ -196,8 +160,8 @@ async def ml_train_form(
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>训练结果 — {symbol}</title>
-<style>{_CSS}</style></head><body>
-{_NAV}
+<style>{_SHARED_CSS}</style></head><body>
+{_build_nav("/ml")}
 <h1><a href='/ml'>ML</a> — {symbol} ({mt.value})</h1>
 <div class="card" style="display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;text-align:center">
 <div class="metric"><div class="value" style="color:{gc}">{grade}</div><div class="label">评级</div></div>
@@ -256,8 +220,8 @@ async def ml_score_page(
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>股票评分 — {model}</title>
-<style>{_CSS}</style></head><body>
-{_NAV}
+<style>{_SHARED_CSS}</style></head><body>
+{_build_nav("/ml")}
 <h1><a href='/ml'>ML</a> — {model} 评分</h1>
 <div class="card" style="color:#888;text-align:center;">
 模型: {model} | Top-{top_n} 推荐

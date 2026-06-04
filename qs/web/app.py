@@ -24,13 +24,16 @@ from qs.storage.parquet_store import ParquetStore
 from qs.storage.paths import StoragePath
 from qs.strategy.base import Strategy
 from qs.web.dashboard import router as _dashboard_router
+from qs.web.data_pages import router as _data_router
 from qs.web.factor_pages import router as _factor_router
 from qs.web.ml_pages import router as _ml_router
+from qs.web.nav import _SHARED_CSS, _build_nav
 
 app = FastAPI(title="qs — A股量化回测系统")
 app.include_router(_dashboard_router)
 app.include_router(_factor_router)
 app.include_router(_ml_router)
+app.include_router(_data_router)
 
 # WebSocket 连接管理
 _ws_clients: list[WebSocket] = []
@@ -44,34 +47,6 @@ _STRATEGIES = {
     "combined": "双策略组合",
     "momentum": "动量策略",
 }
-
-_CSS = """
-* { margin:0; padding:0; box-sizing:border-box; }
-body { font-family:-apple-system,BlinkMacSystemFont,sans-serif;
-  background:#0a0a0a; color:#e0e0e0; padding:2rem; }
-h1 { color:#fff; font-size:1.5rem; margin-bottom:1.5rem; font-weight:300; }
-h2 { color:#fff; font-size:1.2rem; margin-bottom:1rem; font-weight:400; }
-.card { background:#1a1a1a; border:1px solid #333; border-radius:8px;
-  padding:1.5rem; margin-bottom:1rem; }
-label { display:block; margin-bottom:0.5rem; color:#888; font-size:0.85rem; }
-select,input { width:100%; padding:0.5rem; background:#252525; color:#fff;
-  border:1px solid #444; border-radius:4px; font-size:0.95rem; }
-button { background:#2563eb; color:#fff; border:none; padding:0.7rem 2rem;
-  border-radius:4px; cursor:pointer; font-size:1rem; width:100%; margin-top:1rem; }
-button:hover { background:#1d4ed8; }
-.grid { display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:1rem; }
-.metrics { display:grid; grid-template-columns:repeat(4,1fr); gap:1rem; }
-.metric { text-align:center; padding:1rem; background:#252525; border-radius:6px; }
-.metric .value { font-size:1.5rem; font-weight:600; color:#fff; }
-.metric .label { font-size:0.8rem; color:#888; margin-top:0.3rem; }
-canvas { width:100%; height:300px; }
-table { width:100%; border-collapse:collapse; }
-th,td { padding:0.5rem; text-align:left; border-bottom:1px solid #333; font-size:0.9rem; }
-th { color:#888; font-weight:400; }
-a { color:#60a5fa; text-decoration:none; }
-.positive { color:#22c55e; }
-.negative { color:#ef4444; }
-"""
 
 
 def _get_available_symbols() -> list[dict[str, str]]:
@@ -262,7 +237,8 @@ async def index():
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>qs — A股量化回测系统</title>
-<style>{_CSS}</style></head><body>
+<style>{_SHARED_CSS}</style></head><body>
+{_build_nav("/")}
 <h1>qs — A股量化回测系统</h1>
 {form}
 <div class="card" style="color:#888;text-align:center;">
@@ -299,7 +275,7 @@ async def backtest_page(
     symbols = _get_available_symbols()
 
     if "error" in result:
-        return f"""<!DOCTYPE html><html><head><style>{_CSS}</style></head>
+        return f"""<!DOCTYPE html><html><head><style>{_SHARED_CSS}</style></head>
 <body><h2>错误: {result["error"]}</h2>
 <a href="/">返回</a></body></html>"""
 
@@ -337,7 +313,8 @@ async def backtest_page(
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>{symbol} — {result["strategy_label"]}</title>
-<style>{_CSS}</style></head><body>
+<style>{_SHARED_CSS}</style></head><body>
+{_build_nav("/backtest")}
 <h1><a href="/">{symbol}</a> — {result["strategy_label"]}</h1>
 {form}
 <div class="card metrics">{row1}</div>
@@ -395,7 +372,7 @@ async def compare_page(
             results[s] = r
 
     if not results:
-        return f"""<!DOCTYPE html><html><head><style>{_CSS}</style></head>
+        return f"""<!DOCTYPE html><html><head><style>{_SHARED_CSS}</style></head>
 <body><h2>无数据: {symbol}</h2><a href="/">返回</a></body></html>"""
 
     # 构建对比表格
@@ -459,7 +436,8 @@ async def compare_page(
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>{symbol} — 策略对比</title>
-<style>{_CSS}</style></head><body>
+<style>{_SHARED_CSS}</style></head><body>
+{_build_nav("/compare")}
 <h1><a href="/">{symbol}</a> — 策略对比</h1>
 <div class="card">
 <form action="/compare" method="get">
@@ -573,7 +551,8 @@ async def live_page(
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>实时行情</title>
-<style>{_CSS}</style></head><body>
+<style>{_SHARED_CSS}</style></head><body>
+{_build_nav("/live")}
 <h1><a href="/">实时行情</a></h1>
 <div class="card">
 <form action="/live" method="get">
@@ -684,7 +663,7 @@ async def simulation_page(
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>模拟盘信号</title>
-<style>{_CSS}</style>
+<style>{_SHARED_CSS}</style>
 <script>
 let ws = null;
 function connect() {{
@@ -736,6 +715,7 @@ function startScan() {{
 }}
 connect();
 </script></head><body>
+{_build_nav("/simulation")}
 <h1><a href="/">模拟盘信号</a></h1>
 <div class="card">
 <div class="grid">

@@ -19,7 +19,7 @@ import pandas as pd
 from qs.backtest.types import BacktestConfig, BacktestResult
 from qs.broker.fees import FeeModel
 from qs.commons.types import Symbol
-from qs.ml.cross_sectional_trainer import CrossSectionalTrainer
+from qs.ml.cross_sectional_trainer import CrossSectionalTrainer, StockScore
 from qs.portfolio.portfolio import Portfolio
 from qs.portfolio.trade import Trade
 
@@ -82,13 +82,15 @@ class CrossSectionalEngine:
     def __init__(
         self,
         panel_df: pd.DataFrame,
-        trainer: CrossSectionalTrainer,
+        trainer: CrossSectionalTrainer | None = None,
         n_stocks: int = 10,
         rebalance_days: int = 20,
         initial_cash: float = 1_000_000.0,
         commission_rate: float = 0.0003,
         stamp_duty_rate: float = 0.001,
         slippage_pct: float = 0.001,
+        walk_forward: bool = False,
+        train_window: int = 120,
     ) -> None:
         self._panel = panel_df
         self._trainer = trainer
@@ -97,6 +99,8 @@ class CrossSectionalEngine:
         self._initial_cash = initial_cash
         self._fees = FeeModel(commission_rate, stamp_duty_rate)
         self._slippage_pct = slippage_pct
+        self._walk_forward = walk_forward
+        self._train_window = train_window
         self._next_order_id = 1
 
     def run(
@@ -163,9 +167,12 @@ class CrossSectionalEngine:
             if bar_count % self._rebalance_days != 0:
                 continue
 
-            # 用截至当日的面板数据打分
-            hist_panel = panel[panel["date"] <= date_val]
-            scores = self._trainer.score(hist_panel, top_n=self._n_stocks)
+            # 打分：walk-forward 或预训练模式
+            if self._walk_forward:
+                scores = self._walk_forward_score(panel, dates, bar_count, date_val)
+            else:
+                hist_panel = panel[panel["date"] <= date_val]
+                scores = self._trainer.score(hist_panel, top_n=self._n_stocks)  # type: ignore[union-attr]
 
             if not scores:
                 continue
@@ -247,6 +254,36 @@ class CrossSectionalEngine:
             final_equity=portfolio.current_equity,
             equity_curve=equity_df,
         )
+
+    def _walk_forward_score(
+        self,
+        panel: pd.DataFrame,
+        dates: list[pd.Timestamp],
+        bar_count: int,
+        date_val: pd.Timestamp,
+    ) -> list[StockScore]:
+        """Walk-forward 模式：用窗口内数据训练新模型并打分。"""
+        # 确定训练窗口的起始日期
+        window_start_idx = max(0, bar_count - self._train_window)
+        window_start = dates[window_start_idx]
+
+        train_panel = panel[(panel["date"] >= window_start) & (panel["date"] <= date_val)]
+        if train_panel.empty:
+            return []
+
+        cfg = self._trainer.config if self._trainer else None
+        if cfg is None:
+            from qs.ml.types import MLConfig
+
+            cfg = MLConfig()
+
+        trainer = CrossSectionalTrainer(cfg)
+        try:
+            trainer.train(train_panel)
+        except (ValueError, RuntimeError):
+            return []
+
+        return trainer.score(train_panel, top_n=self._n_stocks)
 
     def _execute_sell(
         self,

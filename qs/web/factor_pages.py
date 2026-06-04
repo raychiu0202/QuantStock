@@ -11,44 +11,11 @@ from fastapi import APIRouter, Query
 from fastapi.responses import HTMLResponse
 
 from qs.storage.paths import StoragePath
+from qs.web.nav import _SHARED_CSS, _build_nav
 
 __all__ = ["router"]
 
 router = APIRouter(tags=["factor"])
-
-_NAV = """<nav style="background:#1a1a1a;padding:0.8rem 2rem;margin:-2rem -2rem 1.5rem -2rem;border-bottom:1px solid #333">
-<a href="/" style="color:#fff;font-weight:600;margin-right:2rem">qs</a>
-<a href="/" style="color:#888;margin-right:1rem">首页</a>
-<a href="/backtest" style="color:#888;margin-right:1rem">回测</a>
-<a href="/compare" style="color:#888;margin-right:1rem">对比</a>
-<a href="/factor" style="color:#60a5fa;margin-right:1rem">因子</a>
-<a href="/ml" style="color:#888;margin-right:1rem">ML选股</a>
-<a href="/live" style="color:#888;margin-right:1rem">行情</a>
-</nav>"""
-
-_CSS = """
-* { margin:0; padding:0; box-sizing:border-box; }
-body { font-family:-apple-system,BlinkMacSystemFont,sans-serif;
-  background:#0a0a0a; color:#e0e0e0; padding:2rem; }
-h1 { color:#fff; font-size:1.5rem; margin-bottom:1.5rem; font-weight:300; }
-h2 { color:#fff; font-size:1.2rem; margin-bottom:1rem; font-weight:400; }
-.card { background:#1a1a1a; border:1px solid #333; border-radius:8px;
-  padding:1.5rem; margin-bottom:1rem; }
-label { display:block; margin-bottom:0.5rem; color:#888; font-size:0.85rem; }
-select,input { width:100%; padding:0.5rem; background:#252525; color:#fff;
-  border:1px solid #444; border-radius:4px; font-size:0.95rem; }
-button { background:#2563eb; color:#fff; border:none; padding:0.7rem 2rem;
-  border-radius:4px; cursor:pointer; font-size:1rem; width:100%; margin-top:1rem; }
-button:hover { background:#1d4ed8; }
-.grid { display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:1rem; }
-table { width:100%; border-collapse:collapse; }
-th,td { padding:0.5rem; text-align:left; border-bottom:1px solid #333; font-size:0.9rem; }
-th { color:#888; font-weight:400; }
-a { color:#60a5fa; text-decoration:none; }
-.positive { color:#22c55e; }
-.negative { color:#ef4444; }
-canvas { width:100%; height:300px; }
-"""
 
 
 def _get_available_symbols() -> list[str]:
@@ -83,8 +50,8 @@ async def factor_page(
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>因子分析 — qs</title>
-<style>{_CSS}</style></head><body>
-{_NAV}
+<style>{_SHARED_CSS}</style></head><body>
+{_build_nav("/factor")}
 <h1>因子分析</h1>
 <div class="card">
 <form action="/factor" method="get">
@@ -189,8 +156,8 @@ async def factor_detail(
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>{name} — {symbol}</title>
-<style>{_CSS}</style></head><body>
-{_NAV}
+<style>{_SHARED_CSS}</style></head><body>
+{_build_nav("/factor")}
 <h1><a href='/factor'>{symbol}</a> — {name}</h1>
 <div class="card" style="display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;text-align:center">
 <div><div style="font-size:1.5rem;color:{gc};font-weight:600">{ic.grade}</div><div style="color:#888">评级</div></div>

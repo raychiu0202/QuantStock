@@ -514,6 +514,10 @@ def _get_strategy_factory(name: str):
     help="预训练模型路径（.joblib）",
 )
 @click.option("--forward-period", default=20, type=int, help="前瞻收益窗口（默认 20）")
+@click.option(
+    "--walk-forward", "wf_mode", is_flag=True, help="Walk-forward 滚动训练（消除前视偏差）"
+)
+@click.option("--train-window", default=120, type=int, help="训练窗口（交易日，默认 120）")
 def run_rotation(
     universe_name: str,
     symbols: str | None,
@@ -524,6 +528,8 @@ def run_rotation(
     cash: float,
     model_path: str | None,
     forward_period: int,
+    wf_mode: bool,
+    train_window: int,
 ) -> None:
     """ML Top-N 股票轮动回测。"""
     import time
@@ -579,7 +585,9 @@ def run_rotation(
     )
     trainer = CrossSectionalTrainer(cfg)
 
-    if model_path:
+    if wf_mode:
+        click.echo("Walk-forward 模式: 每个再平衡日滚动训练")
+    elif model_path:
         from pathlib import Path
 
         click.echo(f"加载预训练模型: {model_path}")
@@ -594,13 +602,16 @@ def run_rotation(
         )
 
     # 运行轮动回测
-    click.echo(f"\n运行轮动回测: Top-{n_stocks}, 每 {rebalance_days} 天再平衡")
+    mode_label = "Walk-forward" if wf_mode else "预训练"
+    click.echo(f"\n运行轮动回测 ({mode_label}): Top-{n_stocks}, 每 {rebalance_days} 天再平衡")
     engine = CrossSectionalEngine(
         panel_df=panel.df,
-        trainer=trainer,
+        trainer=trainer if not wf_mode else trainer,
         n_stocks=n_stocks,
         rebalance_days=rebalance_days,
         initial_cash=cash,
+        walk_forward=wf_mode,
+        train_window=train_window,
     )
 
     from datetime import date as _date

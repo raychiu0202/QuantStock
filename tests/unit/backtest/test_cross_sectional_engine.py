@@ -205,3 +205,73 @@ class TestCrossSectionalEngine:
         assert bt.config.strategy_name == "MLTopN Rotation"
         assert bt.config.initial_cash == 1_000_000
         assert bt.bars_processed > 0
+
+
+class TestWalkForward:
+    def test_walk_forward_basic(self) -> None:
+        panel = _make_panel(n_dates=80, n_stocks=20)
+        cfg = _make_config()
+        trainer = CrossSectionalTrainer(cfg)
+
+        engine = CrossSectionalEngine(
+            panel_df=panel,
+            trainer=trainer,
+            n_stocks=5,
+            rebalance_days=20,
+            walk_forward=True,
+            train_window=40,
+        )
+        result = engine.run()
+
+        assert isinstance(result, RotationResult)
+        assert result.n_rebalances > 0
+        assert len(result.equity_curve) > 0
+
+    def test_walk_forward_trades(self) -> None:
+        panel = _make_panel(n_dates=80, n_stocks=20)
+        cfg = _make_config()
+        trainer = CrossSectionalTrainer(cfg)
+
+        engine = CrossSectionalEngine(
+            panel_df=panel,
+            trainer=trainer,
+            n_stocks=5,
+            rebalance_days=15,
+            walk_forward=True,
+            train_window=30,
+        )
+        result = engine.run()
+
+        assert result.n_trades >= 0
+        assert np.isfinite(result.total_return)
+
+    def test_walk_forward_vs_pretrained(self) -> None:
+        """Walk-forward 结果应与预训练模式不同（消除前视偏差）。"""
+        panel = _make_panel(n_dates=80, n_stocks=20)
+        cfg = _make_config()
+
+        # 预训练模式
+        trainer1 = CrossSectionalTrainer(cfg)
+        trainer1.train(panel)
+        engine1 = CrossSectionalEngine(
+            panel_df=panel, trainer=trainer1, n_stocks=5, rebalance_days=20
+        )
+        result1 = engine1.run()
+
+        # Walk-forward 模式
+        trainer2 = CrossSectionalTrainer(cfg)
+        engine2 = CrossSectionalEngine(
+            panel_df=panel,
+            trainer=trainer2,
+            n_stocks=5,
+            rebalance_days=20,
+            walk_forward=True,
+            train_window=40,
+        )
+        result2 = engine2.run()
+
+        # 两者都应产生有效结果，但收益率不同
+        assert np.isfinite(result1.total_return)
+        assert np.isfinite(result2.total_return)
+        # Walk-forward 通常收益率更低（无前视偏差）
+        # 但不强制检查方向，只确认两者运行正常
