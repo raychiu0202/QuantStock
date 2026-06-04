@@ -376,27 +376,34 @@ E1 (基础设施)
 
 > **核心目标**：同一份策略代码，切环境即可从回测切换到模拟盘/实盘。
 
-### 15.1 Phase 3 Sprint 排期（8 个 Sprint）
+### 15.1 Phase 3 Sprint 排期（7 个 Sprint，无 Docker）
 
-| Sprint | 主题 | 关键交付 |
-|--------|------|----------|
-| Sprint 1 | Environment 环境抽象 | `qs/execution/environment.py` — 一行切换 Backtest/Paper/Live |
-| Sprint 2 | 实时行情接入 | LiveDataFeed + AkShare 实时行情适配 |
-| Sprint 3 | 模拟盘 Broker | PaperBroker + 订单状态机 |
-| Sprint 4 | 实盘 Broker 网关 | LiveBroker + XTP/CTP 券商适配器 |
-| Sprint 5 | 实盘风控增强 | 断网检测 + 资金安全 + 熔断机制 |
-| Sprint 6 | Docker 部署 | Dockerfile + docker-compose + 进程管理 |
-| Sprint 7 | Web 监控面板 | 实时持仓/资金/信号展示 |
-| Sprint 8 | 集成测试 + 收尾 | 模拟盘 E2E + 文档更新 |
+| Sprint | 主题 | 关键交付 | 测试数 |
+|--------|------|----------|--------|
+| Sprint 1 | Environment 环境抽象 | `Environment`/`EnvironmentConfig`/`LiveDataFeed` | 599 |
+| Sprint 2 | PaperBroker + 订单状态机 | `PaperBroker`/`OrderStatus`/`PaperEngine.scan_bars()` | 618 |
+| Sprint 3 | LiveBroker + TradingEngine + CLI | `LiveBroker`/`TradingEngine`/`paper-trade`/`live-trade` | 644 |
+| Sprint 4 | 实盘风控 | `LiveRiskManager`/`CapitalLimitRule`/`CircuitBreaker` | 678 |
+| Sprint 5 | Web Dashboard API | 实时状态/持仓/信号/风控/回测历史 API | 688 |
+| Sprint 6 | 集成测试 | Paper E2E + Environment 切换 + LiveRisk 集成 | 693 |
+| Sprint 7 | 收尾文档 | current_sprint + roadmap 更新 | 693 |
 
-### 15.2 预估规模
+### 15.2 实际规模
 
-| 维度 | 估算 |
-|------|------|
-| 生产代码 | ~2,300 行 |
-| 测试代码 | ~1,500 行 |
-| 合计 | ~3,800 行 |
-| Sprint 数 | 8 |
+| 维度 | 估算 | 实际 |
+|------|------|------|
+| 生产代码 | ~2,300 行 | ~1,600 行 |
+| 测试代码 | ~1,500 行 | ~1,200 行 |
+| Sprint 数 | 8 | 7（跳过 Docker） |
+| 最终测试数 | — | 693 |
+
+### 15.3 Phase 3 完成指标
+
+- 693 测试全绿
+- 9/9 import-linter 合约
+- 0 ruff lint 问题
+- mypy 仅 baostock stubs 警告
+- 新增模块：broker/live_broker, risk/live_risk, risk/capital_limit, risk/circuit_breaker, execution/trading_engine, web/dashboard
 
 ### 15.3 关键依赖
 
@@ -433,7 +440,7 @@ Sprint 1 → Sprint 2 → Sprint 3 → Sprint 4 → Sprint 5 → Sprint 6 → Sp
 Phase 1: 单品种回测          ████████████████ (7 Sprints, ✅ 完成)
 Phase 2: 多品种组合          ████████████████ (6 Sprints, ✅ 完成)
 Phase 2.5: 覆盖率补齐       ██ (1 Sprint, ✅ 完成)
-Phase 3: 回测实盘统一       ████████████████████████████████ (8 Sprints, ⏳ 待启动)
+Phase 3: 回测实盘统一       ████████████████████████████████ (7 Sprints, ✅ 完成)
 Phase 4: AI辅助(可选)       ████████████████ (3~4 Sprints, 📋 远期)
 ```
 
@@ -442,4 +449,4 @@ Phase 4: AI辅助(可选)       ████████████████
 **文档版本：** v2.0
 **最后更新：** 2026-06-04
 **Phase 2 状态：** ✅ 完成
-**Phase 3 状态：** ⏳ 待启动
+**Phase 3 状态：** ✅ 完成

@@ -4,48 +4,43 @@
 
 ---
 
-## 当前 Sprint：Phase 2 Sprint 6（收尾）✅ 完成
+## 当前 Sprint：Phase 3 Sprint 7（收尾）✅ 完成
 
-> 来源：Phase 2 计划 Sprint 6
-> 目标：用户手册 + 详细设计说明 + 集成测试 + import-linter 修正。
+> 目标：统一回测与实盘架构，同一份策略代码切换环境即可。
 
 ### 状态
 
 ✅ **已完成**
 
-### Sprint 6 排班
+### Phase 3 总览（7 Sprint）
 
-| Task | 名称 | 行数 | 状态 |
+| Sprint | 交付 | 测试数 | 状态 |
 |---|---|---|---|
-| S6-T1 | 用户使用手册 | ~200 | ✅ 完成 |
-| S6-T2 | 详细设计说明文档 | ~280 | ✅ 完成 |
-| S6-T3 | 集成测试 + import-linter 修正 | ~90 | ✅ 完成 |
+| S1 | Environment 抽象 + LiveDataFeed + 配置扩展 | 599 | ✅ |
+| S2 | PaperBroker + 订单状态机 + PaperEngine 重构 | 618 | ✅ |
+| S3 | LiveBroker + TradingEngine + CLI 命令 | 644 | ✅ |
+| S4 | LiveRiskManager + CapitalLimit + CircuitBreaker | 678 | ✅ |
+| S5 | Web Dashboard API（实时状态 + 回测历史） | 688 | ✅ |
+| S6 | 集成测试（Paper E2E + Environment 切换） | 693 | ✅ |
+| S7 | 收尾文档 | 693 | ✅ |
 
-**测试：** 531 全绿（+3 新增），ruff + mypy + import-linter 全通过。
+### 核心交付
 
-### 产出文档
+- **同一份策略代码，切环境即可**：`EnvironmentMode.BACKTEST/PAPER/LIVE`
+- **TradingEngine 统一入口**：Backtest 委托 BacktestEngine，Paper/Live 跑事件循环
+- **实盘风控**：单笔限额、日次数限制、心跳检测、资金安全、熔断
+- **CLI 命令**：`qs paper-trade` / `qs live-trade`
+- **Web Dashboard API**：实时状态、持仓、信号、风控、回测历史管理
 
-- `docs/user_guide.md` — CLI 全命令使用指南
-- `docs/design_spec.md` — 详细设计说明（模块/数据流/风控/算法）
-
-**测试：** 497 全绿（+10 新增），ruff + mypy 通过。
-
-### CLI 验证
-
-```bash
-qs portfolio-backtest --symbols 600519,000858,002415,300750 \
-  --start 2023-06-01 --end 2025-06-01 --cash 500000
-# 总收益: +14.80% | 年化: +10.49% | 夏普: 0.48 | 回撤: 19.86%
-# 报告 → data/reports/portfolio_2023-06-01_2025-06-01/portfolio_report.html
-```
+**测试：** 693 全绿，ruff + mypy + import-linter（9/9）全通过。
 
 ---
 
 ## 历史 Sprint 记录
 
-### Phase 2 Sprint 5（2026-06-04）✅ 完成
+### Phase 2 Sprint 6（2026-06-04）✅ 完成
 
-3/3 Task 完成。权重分配+行业分析+优化器就位。528 测试全绿。
+3/3 Task 完成。用户手册+设计说明+集成测试就位。531 测试全绿。
 
 ### Phase 2 Sprint 4（2026-06-03）✅ 完成
 
@@ -93,4 +88,4 @@ qs portfolio-backtest --symbols 600519,000858,002415,300750 \
 
 ---
 
-**最后更新：** 2026-06-04
+**最后更新：** 2026-06-04（Phase 3 完成）
