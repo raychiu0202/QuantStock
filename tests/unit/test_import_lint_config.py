@@ -24,7 +24,7 @@ class TestImportLinterConfig:
         with PYPROJECT_TOML.open("rb") as f:
             data = tomllib.load(f)
         contracts = data["tool"]["importlinter"]["contracts"]
-        assert len(contracts) >= 8  # 8 个 forbidden contracts
+        assert len(contracts) >= 8  # 8 forbidden contracts
 
     def test_commons_contract_forbids_business_modules(self) -> None:
         with PYPROJECT_TOML.open("rb") as f:

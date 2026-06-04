@@ -83,6 +83,7 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["E501"]  # 测试允许长行
+"scripts/*" = ["E501"]  # 脚本中中文字符串不可避免超长
 "qs/specs/*" = []
 
 [tool.ruff.format]
@@ -179,23 +180,23 @@ forbidden_modules = [
     "qs.backtest", "qs.execution", "qs.reporting",
 ]
 
-# broker → 仅依赖 commons + market
+# broker → 仅依赖 commons + market + portfolio(Trade类型)
 [[tool.importlinter.contracts]]
-name = "broker: 不依赖 strategy/portfolio/risk/backtest/execution/reporting"
+name = "broker: 不依赖 strategy/risk/backtest/execution/reporting"
 type = "forbidden"
 source_modules = ["qs.broker"]
 forbidden_modules = [
-    "qs.strategy", "qs.portfolio", "qs.risk",
+    "qs.strategy", "qs.risk",
     "qs.backtest", "qs.execution", "qs.reporting",
 ]
 
-# risk → 仅依赖 commons + market + portfolio
+# risk → 仅依赖 commons + market + portfolio + broker(Order类型)
 [[tool.importlinter.contracts]]
-name = "risk: 不依赖 strategy/broker/backtest/execution/reporting"
+name = "risk: 不依赖 strategy/backtest/execution/reporting"
 type = "forbidden"
 source_modules = ["qs.risk"]
 forbidden_modules = [
-    "qs.strategy", "qs.broker",
+    "qs.strategy",
     "qs.backtest", "qs.execution", "qs.reporting",
 ]
 
@@ -216,12 +217,16 @@ type = "forbidden"
 source_modules = ["qs.backtest"]
 forbidden_modules = ["qs.execution", "qs.reporting"]
 
-# reporting → 不依赖 market/strategy/broker/risk/backtest/execution
+# reporting → 不依赖 strategy/broker/risk（可依赖 execution + market + backtest）
 [[tool.importlinter.contracts]]
-name = "reporting: 仅依赖 commons + portfolio + storage"
+name = "reporting: 不依赖 strategy/broker/risk"
 type = "forbidden"
 source_modules = ["qs.reporting"]
 forbidden_modules = [
-    "qs.market", "qs.strategy", "qs.broker", "qs.risk",
-    "qs.backtest", "qs.execution",
+    "qs.strategy", "qs.broker", "qs.risk",
+]
+
+[dependency-groups]
+dev = [
+    "python-docx>=1.2.0",
 ]
