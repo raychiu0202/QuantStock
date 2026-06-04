@@ -226,7 +226,22 @@ forbidden_modules = [
     "qs.strategy", "qs.broker", "qs.risk",
 ]
 
+# simulation → 不依赖 broker/risk/backtest/execution/reporting/web
+[[tool.importlinter.contracts]]
+name = "simulation: 不依赖 broker/risk/backtest/execution/reporting/web"
+type = "forbidden"
+source_modules = ["qs.simulation"]
+forbidden_modules = [
+    "qs.broker", "qs.risk", "qs.backtest",
+    "qs.execution", "qs.reporting", "qs.web",
+]
+
+# web → 顶层 UI，仅禁止直接 import broker/risk/backtest
+# （通过 execution 间接使用是正常的，但 import-linter 追踪传递依赖，故不加此合约）
+# web 合约在 Phase 3 完善 UI 架构后再添加。
+
 [dependency-groups]
 dev = [
+    "httpx>=0.28.1",
     "python-docx>=1.2.0",
 ]

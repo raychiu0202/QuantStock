@@ -335,3 +335,111 @@ E1 (基础设施)
 **生成时间：** 2026-06-02
 **上一阶段：** architecture.md（已确认）
 **下一阶段：** 第六阶段 - 上下文工程（待用户确认后启动）
+
+---
+
+## 14. Phase 2 实施记录（2026-06-03 ~ 2026-06-04）
+
+> Phase 2 于 2026-06-03 启动，2026-06-04 完成。6 个 Sprint，31 个新增 Task。
+
+### 14.1 Phase 2 实际规模
+
+| 维度 | 估算 | 实际 |
+|------|------|------|
+| 生产代码 | ~2,000 行 | ~4,000 行（含 web/simulation） |
+| 测试代码 | ~2,000 行 | ~3,500 行 |
+| Sprint 数 | 6 | 6 |
+| 新增测试 | ~200 | 158（531 - 373） |
+
+### 14.2 Sprint 交付记录
+
+| Sprint | 交付物 | 测试数 |
+|--------|--------|--------|
+| Sprint 1 | MultiDataFeed + PortfolioStrategy + 引擎扩展 | 381 |
+| Sprint 2 | PortfolioRiskManager + SectorClassifier | 417 |
+| Sprint 3 | 相关性矩阵 + 业绩归因 + 组合评估 | 465 |
+| Sprint 4 | 组合报告 + CLI portfolio-backtest + E2E | 497 |
+| Sprint 5 | 权重分配 + 行业分析 + 组合优化器 | 528 |
+| Sprint 6 | 用户手册 + 设计文档 + 测试文档 + import-linter | 531 |
+
+### 14.3 Phase 2 完成指标
+
+- 531 测试全绿
+- 80% 覆盖率（阈值 75%）
+- 8/8 import-linter 合约
+- 0 ruff lint 问题
+- 三份 Word 文档（用户手册/详细设计/测试说明）
+
+---
+
+## 15. Phase 3 路线图 — 统一回测与实盘架构
+
+> **核心目标**：同一份策略代码，切环境即可从回测切换到模拟盘/实盘。
+
+### 15.1 Phase 3 Sprint 排期（8 个 Sprint）
+
+| Sprint | 主题 | 关键交付 |
+|--------|------|----------|
+| Sprint 1 | Environment 环境抽象 | `qs/execution/environment.py` — 一行切换 Backtest/Paper/Live |
+| Sprint 2 | 实时行情接入 | LiveDataFeed + AkShare 实时行情适配 |
+| Sprint 3 | 模拟盘 Broker | PaperBroker + 订单状态机 |
+| Sprint 4 | 实盘 Broker 网关 | LiveBroker + XTP/CTP 券商适配器 |
+| Sprint 5 | 实盘风控增强 | 断网检测 + 资金安全 + 熔断机制 |
+| Sprint 6 | Docker 部署 | Dockerfile + docker-compose + 进程管理 |
+| Sprint 7 | Web 监控面板 | 实时持仓/资金/信号展示 |
+| Sprint 8 | 集成测试 + 收尾 | 模拟盘 E2E + 文档更新 |
+
+### 15.2 预估规模
+
+| 维度 | 估算 |
+|------|------|
+| 生产代码 | ~2,300 行 |
+| 测试代码 | ~1,500 行 |
+| 合计 | ~3,800 行 |
+| Sprint 数 | 8 |
+
+### 15.3 关键依赖
+
+```
+Sprint 1 → Sprint 2 → Sprint 3 → Sprint 4 → Sprint 5 → Sprint 6 → Sprint 7 → Sprint 8
+```
+
+---
+
+## 16. Phase 4 路线图 — AI 辅助量化研究（可选）
+
+> **核心目标**：引入简单 ML 辅助因子挖掘，不做 RL/LLM。
+
+### 16.1 主题
+
+| 主题 | 内容 | 预估行数 |
+|------|------|----------|
+| 因子挖掘 | LightGBM/XGBoost 多因子选股 | ~800 |
+| 因子分析 | Alphalens 因子有效性检验 | ~400 |
+| 实验跟踪 | MLflow 实验记录与对比 | ~400 |
+| AutoML（远期） | 自动特征工程 + 超参搜索 | ~600 |
+
+### 16.2 预估规模
+
+- 3~4 个 Sprint
+- 新增 ~2,500 行
+- 新依赖：LightGBM、MLflow、Alphalens
+
+---
+
+## 17. 全景时间线
+
+```
+Phase 1: 单品种回测          ████████████████ (7 Sprints, ✅ 完成)
+Phase 2: 多品种组合          ████████████████ (6 Sprints, ✅ 完成)
+Phase 2.5: 覆盖率补齐       ██ (1 Sprint, ✅ 完成)
+Phase 3: 回测实盘统一       ████████████████████████████████ (8 Sprints, ⏳ 待启动)
+Phase 4: AI辅助(可选)       ████████████████ (3~4 Sprints, 📋 远期)
+```
+
+---
+
+**文档版本：** v2.0
+**最后更新：** 2026-06-04
+**Phase 2 状态：** ✅ 完成
+**Phase 3 状态：** ⏳ 待启动
