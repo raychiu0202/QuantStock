@@ -23,8 +23,10 @@ from qs.simulation.paper_engine import PaperEngine
 from qs.storage.parquet_store import ParquetStore
 from qs.storage.paths import StoragePath
 from qs.strategy.base import Strategy
+from qs.web.dashboard import router as _dashboard_router
 
 app = FastAPI(title="qs — A股量化回测系统")
+app.include_router(_dashboard_router)
 
 # WebSocket 连接管理
 _ws_clients: list[WebSocket] = []
