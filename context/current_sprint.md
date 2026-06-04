@@ -4,39 +4,48 @@
 
 ---
 
-## 当前 Sprint：Phase 3 Sprint 7（收尾）✅ 完成
+## 当前 Sprint：Phase 4 Sprint 4（收尾）✅ 完成
 
-> 目标：统一回测与实盘架构，同一份策略代码切换环境即可。
+> 目标：实验追踪 + CLI + 集成测试，Phase 4 全部 4 个 Sprint 收官。
 
 ### 状态
 
 ✅ **已完成**
 
-### Phase 3 总览（7 Sprint）
+### Phase 4 总览（4 Sprint）
 
 | Sprint | 交付 | 测试数 | 状态 |
 |---|---|---|---|
-| S1 | Environment 抽象 + LiveDataFeed + 配置扩展 | 599 | ✅ |
-| S2 | PaperBroker + 订单状态机 + PaperEngine 重构 | 618 | ✅ |
-| S3 | LiveBroker + TradingEngine + CLI 命令 | 644 | ✅ |
-| S4 | LiveRiskManager + CapitalLimit + CircuitBreaker | 678 | ✅ |
-| S5 | Web Dashboard API（实时状态 + 回测历史） | 688 | ✅ |
-| S6 | 集成测试（Paper E2E + Environment 切换） | 693 | ✅ |
-| S7 | 收尾文档 | 693 | ✅ |
+| S1 | Factor Engine（14 因子 + Engine + Store） | 806 | ✅ |
+| S2 | Factor Analysis（IC/分层/相关性/报告） | 824 | ✅ |
+| S3 | ML Stock Scoring（训练/预测/MLScoringStrategy） | 824 | ✅ |
+| S4 | Tracking + CLI + 集成测试 | 824 | ✅ |
 
 ### 核心交付
 
-- **同一份策略代码，切环境即可**：`EnvironmentMode.BACKTEST/PAPER/LIVE`
-- **TradingEngine 统一入口**：Backtest 委托 BacktestEngine，Paper/Live 跑事件循环
-- **实盘风控**：单笔限额、日次数限制、心跳检测、资金安全、熔断
-- **CLI 命令**：`qs paper-trade` / `qs live-trade`
-- **Web Dashboard API**：实时状态、持仓、信号、风控、回测历史管理
+- **Factor 引擎**：Factor ABC + 14 个 A 股因子 + FactorEngine + FactorStore
+- **因子分析**：IC/IR 分析 + 分层回测 + 因子相关性 + 冗余检测 + HTML 报告
+- **ML 选股**：LightGBM/XGBoost 训练/预测 + 时序防泄露切分 + 特征重要性
+- **MLScoringStrategy**：ML→Strategy 唯一适配器
+- **ExperimentTracker**：MLflow 封装（本地 SQLite）
+- **CLI 命令**：`qs factor compute/analyze` + `qs ml train/predict/backtest`
+- **集成测试**：因子管道 + ML 管道全流程 E2E
 
-**测试：** 693 全绿，ruff + mypy + import-linter（9/9）全通过。
+**测试：** 824 全绿，ruff + mypy（1 遗留） + import-linter（11/11）全通过。
+
+### 新增依赖
+
+```
+scipy>=1.17.1, lightgbm>=4.0, xgboost>=2.0, scikit-learn>=1.3, joblib>=1.3, mlflow>=2.8
+```
 
 ---
 
 ## 历史 Sprint 记录
+
+### Phase 3 Sprint 7（2026-06-04）✅ 完成
+
+7/7 Sprint 完成。统一回测/实盘架构就位。693 测试全绿。
 
 ### Phase 2 Sprint 6（2026-06-04）✅ 完成
 
@@ -88,4 +97,4 @@
 
 ---
 
-**最后更新：** 2026-06-04（Phase 3 完成）
+**最后更新：** 2026-06-04（Phase 4 完成）

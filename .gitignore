@@ -61,3 +61,4 @@ pyproject.toml.lock
 .env
 .env.local
 .env.*.local
+mlruns/

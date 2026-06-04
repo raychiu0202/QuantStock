@@ -36,6 +36,12 @@ dependencies = [
     "matplotlib>=3.7",
     "fastapi>=0.136.3",
     "uvicorn>=0.48.0",
+    "scipy>=1.17.1",
+    "lightgbm>=4.0",
+    "xgboost>=2.0",
+    "scikit-learn>=1.3",
+    "joblib>=1.3",
+    "mlflow>=2.8",
 ]
 
 [project.optional-dependencies]
@@ -84,6 +90,7 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "SIM"]
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["E501"]  # 测试允许长行
 "scripts/*" = ["E501"]  # 脚本中中文字符串不可避免超长
+"qs/ml/*" = ["N803", "N806"]  # ML 领域惯用 X_train/y_train 命名
 "qs/specs/*" = []
 
 [tool.ruff.format]
@@ -102,6 +109,10 @@ warn_unused_configs = true
 ignore_missing_imports = false
 show_error_codes = true
 pretty = true
+
+[[tool.mypy.overrides]]
+module = ["scipy.*", "lightgbm.*", "xgboost.*", "sklearn.*", "joblib.*"]
+ignore_missing_imports = true
 # 默认（非 strict）：commons / execution / reporting / tests 适用
 disallow_untyped_defs = false
 warn_return_any = false
@@ -115,6 +126,8 @@ module = [
     "qs.risk.*",
     "qs.strategy.*",
     "qs.backtest.*",
+    "qs.factor.*",
+    "qs.ml.*",
 ]
 disallow_untyped_defs = true
 strict_optional = true
@@ -158,6 +171,7 @@ source_modules = ["qs.commons"]
 forbidden_modules = [
     "qs.market", "qs.storage", "qs.strategy", "qs.portfolio",
     "qs.broker", "qs.risk", "qs.backtest", "qs.reporting", "qs.execution",
+    "qs.factor", "qs.ml",
 ]
 
 # storage → 仅依赖 commons
@@ -168,6 +182,18 @@ source_modules = ["qs.storage"]
 forbidden_modules = [
     "qs.market", "qs.strategy", "qs.portfolio",
     "qs.broker", "qs.risk", "qs.backtest", "qs.reporting", "qs.execution",
+    "qs.factor", "qs.ml",
+]
+
+# factor → 仅依赖 commons + market + storage
+[[tool.importlinter.contracts]]
+name = "factor: 不依赖 strategy/broker/risk/backtest/execution/reporting/ml"
+type = "forbidden"
+source_modules = ["qs.factor"]
+forbidden_modules = [
+    "qs.strategy", "qs.broker", "qs.risk",
+    "qs.backtest", "qs.execution", "qs.reporting", "qs.ml",
+    "qs.portfolio", "qs.simulation", "qs.web",
 ]
 
 # portfolio → 仅依赖 commons + market
@@ -178,6 +204,17 @@ source_modules = ["qs.portfolio"]
 forbidden_modules = [
     "qs.strategy", "qs.broker", "qs.risk",
     "qs.backtest", "qs.execution", "qs.reporting",
+]
+
+# ml → 仅依赖 commons + market + storage + factor
+[[tool.importlinter.contracts]]
+name = "ml: 不依赖 strategy/broker/risk/backtest/execution/reporting"
+type = "forbidden"
+source_modules = ["qs.ml"]
+forbidden_modules = [
+    "qs.strategy", "qs.broker", "qs.risk",
+    "qs.backtest", "qs.execution", "qs.reporting",
+    "qs.portfolio", "qs.simulation", "qs.web",
 ]
 
 # broker → 仅依赖 commons + market + portfolio(Trade类型)
@@ -200,7 +237,7 @@ forbidden_modules = [
     "qs.backtest", "qs.execution", "qs.reporting",
 ]
 
-# strategy → 仅依赖 commons + market + portfolio(只读)
+# strategy → 仅依赖 commons + market + portfolio(只读) + ml/factor(ml_scoring)
 [[tool.importlinter.contracts]]
 name = "strategy: 不依赖 broker/risk/backtest/execution/reporting"
 type = "forbidden"

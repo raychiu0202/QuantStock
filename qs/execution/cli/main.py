@@ -1,4 +1,4 @@
-"""CLI 入口 — download / run-backtest / batch-backtest / paper-trade / live-trade。
+"""CLI 入口 — download / run-backtest / batch-backtest / paper-trade / live-trade / factor / ml。
 
 使用 click 构建，入口定义在 pyproject.toml [project.scripts]。
 
@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING
 import click
 
 from qs.commons.types import Symbol
+from qs.execution.cli.factor_cmd import factor
+from qs.execution.cli.ml_cmd import ml
 
 if TYPE_CHECKING:
     from qs.strategy.base import Strategy
@@ -25,6 +27,11 @@ __all__ = ["cli"]
 @click.version_option(package_name="qs")
 def cli() -> None:
     """qs — A 股量化回测系统。"""
+
+
+# 注册因子和 ML 子命令
+cli.add_command(factor)
+cli.add_command(ml)
 
 
 @cli.command("download")

@@ -43,5 +43,7 @@ class TestImportLinterConfig:
             "qs.backtest",
             "qs.reporting",
             "qs.execution",
+            "qs.factor",
+            "qs.ml",
         }
         assert expected == forbidden

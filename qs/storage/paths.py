@@ -51,6 +51,23 @@ class StoragePath:
         """回测报告输出目录。"""
         return self.base_dir / "reports"
 
+    @property
+    def factors_dir(self) -> Path:
+        """因子数据目录。"""
+        return self.base_dir / "factors"
+
+    def factor_parquet(self, symbol: Symbol, timeframe_value: str) -> Path:
+        """因子 Parquet 文件路径。
+
+        Args:
+            symbol:           标的代码。
+            timeframe_value:  K 线周期值（如 ``"day"``）。
+
+        Returns:
+            ``{factors_dir}/{symbol}_{timeframe_value}_factors.parquet``
+        """
+        return self.factors_dir / f"{symbol}_{timeframe_value}_factors.parquet"
+
     def raw_parquet(self, symbol: Symbol, timeframe_value: str) -> Path:
         """原始 Parquet 文件路径。
 
