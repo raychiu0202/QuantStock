@@ -1,6 +1,5 @@
 # domain_model.md — 领域模型文档
-# 阶段：第三阶段 - 领域建模
-# 状态：等待用户确认
+# 状态：✅ 已确认（Phase 1~6 全部完成）
 
 > 本文档定义系统的**核心概念**（领域对象）及其**职责、边界、关系**。
 > 这一阶段不写代码，只画"骨架"——后续所有代码都按这个骨架来组织。
@@ -638,25 +637,64 @@ class Indicator(ABC):
 
 ---
 
-## 8. 第三阶段产出总结
+## 8. Phase 2~6 新增领域对象
 
-✅ 已完成：
-1. 14 个核心领域对象定义（含治理文档要求的全部 10 个 + 4 个工具型）
-2. 静态关系图（谁认识谁）
-3. 动态数据流图（一次 Bar 推进的 8 个步骤）
-4. 每个对象的：职责 / 关键属性 / 关键方法 / 边界（不做什么）/ Phase 标记
-5. 10 条关键业务规则
-6. 与 Backtrader 的对比表
-7. **Phase 1 业务规则决策（D1~D6）已全部确认 + 派生设计要点（§7.1）**
+> Phase 1 的 14 个核心对象（§1~§7）保持不变。以下记录 Phase 2~6 新增的领域对象。
 
-⏸️ **本阶段停止点**：本文档已完成并固化所有决策。
+### 8.1 Phase 2：多品种组合
 
-🚦 **下一步等待用户操作**：
-- 确认无误后回复 **"进入第四阶段"**，我将开始撰写 `architecture.md`（架构设计，含模块划分 + 架构图）
+| # | 对象 | 职责 | 模块 |
+|---|---|---|---|
+| 15 | **MultiDataFeed** | 多标的数据馈送器，同步推进多个 DataFeed | `market` |
+| 16 | **PortfolioStrategy** | 组合策略基类，on_bar 接收 dict[symbol, MarketData] | `strategy` |
+| 17 | **SectorClassifier** | 行业分类（基于 akshare 行业数据） | `market` |
+
+### 8.2 Phase 4：因子 + ML
+
+| # | 对象 | 职责 | 模块 |
+|---|---|---|---|
+| 18 | **FactorABC** | 因子抽象基类：`compute(df) → Series` | `factor` |
+| 19 | **FactorEngine** | 因子计算引擎：批量计算多个因子 | `factor` |
+| 20 | **FactorStore** | 因子数据存储（Parquet） | `factor` |
+| 21 | **FactorAnalyzer** | 因子分析（IC/IR/分层/相关性） | `factor.analysis` |
+| 22 | **MLConfig** | ML 配置（模型类型/参数/特征） | `ml` |
+| 23 | **CrossSectionalTrainer** | 截面训练器（LightGBM/XGBoost） | `ml` |
+| 24 | **StockScore** | 股票打分结果（symbol + score） | `ml` |
+| 25 | **MLScoringStrategy** | ML→Strategy 适配器 | `ml` |
+| 26 | **ExperimentTracker** | MLflow 实验追踪封装 | `ml.tracking` |
+
+### 8.3 Phase 5：多股轮动
+
+| # | 对象 | 职责 | 模块 |
+|---|---|---|---|
+| 27 | **UniverseManager** | 股票池管理（HS300/ZZ500） | `market.universe` |
+| 28 | **FactorPipeline** | 面板数据构建（多股 + 多因子 + close） | `factor` |
+| 29 | **CrossSectionalEngine** | 多股截面轮动回测引擎 | `backtest` |
+| 30 | **RotationResult** | 轮动回测结果（收益率/回撤/夏普/评级） | `backtest` |
+
+### 8.4 Phase 6：Web 可视化
+
+| # | 对象 | 职责 | 模块 |
+|---|---|---|---|
+| 31 | **WebApp** | FastAPI 应用主体 | `web` |
+| 32 | **NavBuilder** | 统一导航栏生成 | `web` |
 
 ---
 
-**文档版本：** v1.0
-**生成时间：** 2026-06-02
-**上一阶段：** prd.md（已确认）
-**下一阶段：** architecture.md（待用户确认 D1~D6 后启动）
+## 9. 产出总结
+
+✅ 已完成：
+1. 14 个核心领域对象定义（Phase 1）
+2. 18 个新增领域对象（Phase 2~6，见 §8）
+3. 静态关系图（谁认识谁）
+4. 动态数据流图（一次 Bar 推进的 8 个步骤）
+5. 每个对象的：职责 / 关键属性 / 关键方法 / 边界（不做什么）/ Phase 标记
+6. 10 条关键业务规则
+7. 与 Backtrader 的对比表
+8. **Phase 1 业务规则决策（D1~D6）已全部确认 + 派生设计要点（§7.1）**
+
+---
+
+**文档版本：** v2.0
+**最后更新：** 2026-06-04
+**当前状态：** Phase 1~6 全部完成，32 个领域对象

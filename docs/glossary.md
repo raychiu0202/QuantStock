@@ -196,6 +196,103 @@
 
 ---
 
+## Phase 3 新增术语
+
+### 统一回测/实盘（Unified Architecture）
+- **大白话**：同一份策略代码，在回测模式用模拟数据、在实盘模式用真实行情，行为完全一致。
+- **项目中**：Environment 抽象 + MockBroker（模拟）/ LiveBroker（实盘，待实现）。
+
+### Walk-Forward 验证（滚动训练验证）
+- **大白话**：把历史数据切成多段，每段用前一段训练参数、后一段验证效果。模拟"策略在未知数据上的真实表现"。
+- **项目中**：`qs.execution.walk_forward.WalkForwardValidator`（单股）+ `CrossSectionalEngine(walk_forward=True)`（多股）。
+- **案例**：120 天训练窗口 + 20 天再平衡，滚动跑完整个回测区间，消除前视偏差。
+
+---
+
+## Phase 4 新增术语
+
+### 因子（Factor）
+- **大白话**：一个能预测股票未来收益的指标。比如"5 日动量"是一个因子，如果过去 5 天涨得多的股票未来也倾向于涨，这个因子就有预测力。
+- **项目中**：`qs.factor.base.FactorABC`，14 个 A 股因子（动量/波动/成交量/技术指标类）。
+- **案例**：ROC_5 因子 = 过去 5 天的涨跌幅。ROC_5 排名前 20% 的股票，平均收益是否高于后 20%？
+
+### IC / 信息系数（Information Coefficient）
+- **大白话**：衡量因子预测能力的指标。IC = 因子值和未来收益的相关系数。IC > 0.03 算有效，> 0.05 算强。
+- **项目中**：`qs.factor.analysis.ic`，计算 Rank IC / Normal IC / IC IR。
+- **案例**：ROC_5 的 IC = 0.04，说明"5 日动量因子对次日收益有微弱预测力"。
+
+### IR / 信息比率（Information Ratio）
+- **大白话**：IC 的均值 / IC 的标准差。IR 衡量因子预测力的**稳定性**——IC 高但忽正忽负不如 IC 稍低但稳定好。
+- **项目中**：`FactorAnalyzer` 计算的 `ic_ir`。
+
+### 分层回测（Layered Backtest / Quantile Analysis）
+- **大白话**：按因子值把股票分成 5 组（比如动量最高的 20% 一组、最低的 20% 一组），看各组收益差异。好的因子应该让"高分组"显著优于"低分组"。
+- **项目中**：`qs.factor.analysis.layer`。
+
+### 截面数据（Cross-Sectional Data）
+- **大白话**：同一时间点上，所有股票的数据。比如"2024-01-15 所有 HS300 成分股的 ROC_5 值"就是一张截面。
+- **项目中**：`qs.factor.pipeline.FactorPipeline.load_panel()` 加载的面板数据。
+
+### 面板数据（Panel Data）
+- **大白话**：截面 × 时间 = 面板。比如"2024 全年每天所有 HS300 成分股的因子值"就是面板数据。
+- **项目中**：`DataFrame` with columns [date, symbol, factor1, factor2, ...]。
+
+### ML 选股 / 机器学习选股
+- **大白话**：用机器学习模型（而非人工规则）给股票打分。模型自动学习"哪些因子组合能预测收益"。
+- **项目中**：`qs.ml.cross_sectional_trainer.CrossSectionalTrainer`，支持 LightGBM 和 XGBoost。
+- **流程**：训练（历史因子 + 未来收益 → 模型）→ 预测（当日因子 → 打分）→ 选股（Top-N 等权买入）。
+
+### 特征重要性（Feature Importance）
+- **大白话**：模型认为哪个因子对预测最有用。特征重要性排名帮助理解"模型在用什么做决策"。
+- **项目中**：`CrossSectionalTrainer` 训练后可提取 `feature_importance`。
+
+### 实验追踪（Experiment Tracking）
+- **大白话**：每次 ML 训练都记录参数、指标、模型，方便对比和回溯。"这次用 LightGBM + 14 因子，IC = 0.04；上次用 XGBoost + 10 因子，IC = 0.03"。
+- **项目中**：`qs.ml.tracking.ExperimentTracker`，封装 MLflow（本地 SQLite 后端）。
+
+---
+
+## Phase 5 新增术语
+
+### 股票池 / Universe
+- **大白话**：选股的范围。比如"沪深 300 成分股"是一个股票池，你只从这 300 只股票里选 Top-N。
+- **项目中**：`qs.market.universe.UniverseManager`，支持 HS300 和 ZZ500。
+
+### 轮动回测（Rotation Backtest）
+- **大白话**：定期（比如每 20 个交易日）用 ML 模型重新给所有股票打分，卖出跌出 Top-N 的，买入新进 Top-N 的。模拟"定期调仓"的真实投资方式。
+- **项目中**：`qs.backtest.cross_sectional_engine.CrossSectionalEngine`。
+
+### 等权持仓（Equal Weight）
+- **大白话**：每只股票分配相同的资金。比如 100 万买 10 只股票，每只 10 万。最简单、最公平的分配方式。
+- **项目中**：`CrossSectionalEngine` 默认使用等权。
+
+### Top-N 选股
+- **大白话**：按 ML 打分排名，选排名前 N 只股票持仓。N 通常取 10~30。
+- **项目中**：`CrossSectionalEngine(n_stocks=10)`。
+
+### 再平衡（Rebalance）
+- **大白话**：定期调整持仓。比如每 20 个交易日重新打分、卖出/买入，让组合始终持有最优的 N 只股票。
+- **项目中**：`CrossSectionalEngine(rebalance_days=20)`。
+
+### 前视偏差消除（Look-Ahead Bias Elimination）
+- **大白话**：确保回测时只用"当时已知"的信息。Walk-forward 模式下，每个再平衡日只用窗口内的历史数据训练新模型。
+- **项目中**：`CrossSectionalEngine(walk_forward=True, train_window=120)`。
+- **案例**：2024-06-01 再平衡时，只用 2023-12-01~2024-06-01 的数据训练，绝不偷看 2024-06-01 之后的数据。
+
+---
+
+## Phase 6 新增术语
+
+### FastAPI
+- **大白话**：一个 Python Web 框架，用来快速搭建 API 和网页。本项目用它做极简 Web 界面。
+- **项目中**：`qs.web.app`，提供回测/因子/ML/数据管理页面。
+
+### 统一导航（Unified Navigation）
+- **大白话**：所有 Web 页面共用同一个导航栏，当前页面高亮。用户在任一页面都能快速跳转到其他页面。
+- **项目中**：`qs.web.nav._build_nav(active)`。
+
+---
+
 ## 项目管理
 
 ### MVP（Minimum Viable Product）
@@ -241,4 +338,4 @@
 
 ---
 
-*最后更新：2026-06-03*
+*最后更新：2026-06-04（Phase 1~6 术语完整）*

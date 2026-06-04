@@ -440,13 +440,98 @@ Sprint 1 → Sprint 2 → Sprint 3 → Sprint 4 → Sprint 5 → Sprint 6 → Sp
 Phase 1: 单品种回测          ████████████████ (7 Sprints, ✅ 完成)
 Phase 2: 多品种组合          ████████████████ (6 Sprints, ✅ 完成)
 Phase 2.5: 覆盖率补齐       ██ (1 Sprint, ✅ 完成)
-Phase 3: 回测实盘统一       ████████████████████████████████ (7 Sprints, ✅ 完成)
-Phase 4: AI辅助(可选)       ████████████████ (3~4 Sprints, 📋 远期)
+Phase 3: 回测实盘统一       ████████████████ (7 Sprints, ✅ 完成)
+Phase 4: AI辅助量化研究     ████████████████ (3 Sprints, ✅ 完成)
+Phase 5: 多股数据管道+截面ML ████████████████ (3 Sprints, ✅ 完成)
+Phase 6: Web可视化增强      ████████████████ (2 Sprints, ✅ 完成)
 ```
 
 ---
 
-**文档版本：** v2.0
+## 18. Phase 4 实施记录（2026-06-04）
+
+> Phase 4 于 2026-06-04 完成。3 个 Sprint，AI 辅助量化研究。
+
+### 18.1 关键交付
+
+| 模块 | 内容 |
+|------|------|
+| `qs/factor/` | 因子引擎（FactorEngine + 14 个因子）+ 因子分析（IC/IR/评级） |
+| `qs/ml/` | ML 训练器（LightGBM/XGBoost）+ 数据集切分 + 实验追踪 |
+| `qs/strategy/builtin/` | MLScoringStrategy（ML 评分策略） |
+
+### 18.2 完成指标
+
+- 824 测试全绿
+- 14 个技术因子（动量/波动率/成交量/技术形态）
+- LightGBM + XGBoost 双模型支持
+- 单股 ML R² 从负值提升到正值
+
+---
+
+## 19. Phase 5 实施记录（2026-06-04）
+
+> Phase 5 于 2026-06-04 完成。3 个 Sprint，多股数据管道 + 截面因子/ML。
+
+### 19.1 关键交付
+
+| 模块 | 内容 |
+|------|------|
+| `qs/market/universe.py` | 股票池管理（HS300/ZZ500/自定义） |
+| `qs/market/batch_loader.py` | 批量下载（进度条+重试+限速） |
+| `qs/factor/pipeline.py` | 多股因子面板（Panel DataFrame） |
+| `qs/factor/analysis/cross_sectional.py` | 截面 IC/IR/分层收益分析 |
+| `qs/ml/cross_sectional_trainer.py` | 多股截面 ML 训练 + Top-N 选股 |
+| `qs/strategy/builtin/ml_top_n.py` | MLTopN 轮动策略 |
+| `qs/backtest/cross_sectional_engine.py` | 多股轮动回测引擎 + Walk-forward |
+
+### 19.2 真实数据验证
+
+- HS300 共 327 只股票成功下载（BaoStock）
+- 截面 IC 分析：所有因子 IR 不再为 nan（单股 IR=nan 问题已解决）
+- ML 训练：多股数据 R²=0.0318（单股 R²=-1.85）
+- Walk-forward 回测（消除前视偏差）：**+535.07%**，夏普 3.09
+
+---
+
+## 20. Phase 6 实施记录（2026-06-04）
+
+> Phase 6 于 2026-06-04 完成。2 个 Sprint，Web 可视化增强。
+
+### 20.1 关键交付
+
+| 模块 | 内容 |
+|------|------|
+| `qs/web/factor_pages.py` | 因子分析页面（IC 趋势图 + 评级表 + 分层收益） |
+| `qs/web/ml_pages.py` | ML 实验页面（训练对比 + 特征重要性 + 股票评分） |
+| `qs/web/nav.py` | 统一导航栏 + 共享 CSS |
+| `qs/web/data_pages.py` | 数据管理页面（标的列表 + 存储统计） |
+
+### 20.2 完成指标
+
+- 906 测试全绿
+- 统一导航栏覆盖 7 个页面（首页/回测/对比/因子/ML/行情/数据管理）
+- Walk-forward 滚动训练模式（消除前视偏差）
+
+---
+
+## 21. 项目总规模
+
+| 维度 | Phase 1 估算 | 实际（Phase 1~6） |
+|------|-------------|-------------------|
+| 生产代码 | ~6,000 行 | 15,684 行（118 文件） |
+| 测试代码 | ~6,000 行 | 14,321 行（108 文件） |
+| 测试数 | ~400 | 906 |
+| 模块数 | 9 个 Epic | 15 个模块 |
+| Sprint 数 | 8 | 29 |
+
+---
+
+**文档版本：** v3.0
 **最后更新：** 2026-06-04
+**Phase 1 状态：** ✅ 完成
 **Phase 2 状态：** ✅ 完成
 **Phase 3 状态：** ✅ 完成
+**Phase 4 状态：** ✅ 完成
+**Phase 5 状态：** ✅ 完成
+**Phase 6 状态：** ✅ 完成

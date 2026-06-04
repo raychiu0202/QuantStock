@@ -424,4 +424,81 @@
 
 ---
 
-**最后更新：** 2026-06-02
+### T2.3.1 — MultiDataFeed + PortfolioStrategy + MultiFeedEngine（完成日期 2026-06-03）
+
+- **Task ID:** T2.3.1
+- **Epic / Feature:** Phase 2 Sprint 1
+- **关键产出:** 多品种数据馈送 + 组合策略基类 + 多品种引擎扩展
+- **测试数:** 381
+
+---
+
+### T2.3.2 — 组合风控 + 行业分类（完成日期 2026-06-03）
+
+- **Task ID:** T2.3.2
+- **Epic / Feature:** Phase 2 Sprint 2
+- **关键产出:** PortfolioRiskManager + SectorClassifier + 行业暴露限制
+- **测试数:** 417
+
+---
+
+### T2.3.3 — 相关性分析 + 归因 + 组合评估（完成日期 2026-06-03）
+
+- **Task ID:** T2.3.3
+- **Epic / Feature:** Phase 2 Sprint 3
+- **关键产出:** 相关性矩阵 + 收益归因 + 组合级绩效评估
+- **测试数:** 465
+
+---
+
+### T2.4.1 — 组合报告 + CLI + E2E（完成日期 2026-06-03）
+
+- **Task ID:** T2.4.1
+- **Epic / Feature:** Phase 2 Sprint 4
+- **关键产出:** PortfolioReporter + CLI run-portfolio 命令 + E2E 测试
+- **测试数:** 497
+
+---
+
+### T2.4.2 — 用户手册 + 设计说明 + 集成测试（完成日期 2026-06-04）
+
+- **Task ID:** T2.4.2
+- **Epic / Feature:** Phase 2 Sprint 6
+- **关键产出:** 用户手册 + 设计说明更新 + 集成测试完善
+- **测试数:** 531
+
+---
+
+### T3.2.1 ~ T3.3.1 — 统一回测/实盘架构（完成日期 2026-06-04）
+
+- **Epic / Feature:** Phase 3 (7 Sprint)
+- **关键产出:** Environment 抽象 + MockBroker + WalkForwardValidator + 实盘风控
+- **测试数:** 693
+
+---
+
+### T4.1.1 ~ T4.4.1 — 因子引擎 + ML 选股（完成日期 2026-06-04）
+
+- **Epic / Feature:** Phase 4 (4 Sprint)
+- **关键产出:** 14 个因子 + FactorEngine + IC/分层/相关性分析 + LightGBM/XGBoost + MLflow 追踪
+- **测试数:** 824
+
+---
+
+### T5.1.1 ~ T5.2.1 — 多股数据管道 + 截面 ML（完成日期 2026-06-04）
+
+- **Epic / Feature:** Phase 5
+- **关键产出:** UniverseManager + FactorPipeline + CrossSectionalEngine + Walk-forward 模式
+- **测试数:** 860
+
+---
+
+### T6.1.1 ~ T6.2.1 — Web 可视化 + 统一导航（完成日期 2026-06-04）
+
+- **Epic / Feature:** Phase 6
+- **关键产出:** FastAPI Web 界面 + 因子/ML 页面 + 统一导航 + 数据管理页面
+- **测试数:** 906
+
+---
+
+**最后更新：** 2026-06-04（Phase 6 完成）

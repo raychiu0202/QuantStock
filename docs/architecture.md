@@ -1,6 +1,5 @@
 # architecture.md — 架构设计文档
-# 阶段：第四阶段 - 架构设计
-# 状态：等待用户确认
+# 状态：✅ 已确认（Phase 1~6 全部完成，本文档持续更新）
 
 > 本文档把领域模型"落到"具体的 Python 包结构上：定义模块、模块边界、调用规则、目录组织。
 > 不写代码，但写"代码长什么样、放在哪里、怎么互相调用"。
@@ -59,25 +58,26 @@
 
 ---
 
-## 2. 模块划分（9 个一级模块）
+## 2. 模块划分（14 个一级模块）
 
-> 治理文档要求划分为 9 个模块：market / strategy / execution / broker / portfolio / risk / backtest / storage / reporting。
-> 本项目实际拆分为 **10 个**（拆出 `commons` 工具集），原因在下方说明。
+> Phase 1 设计 10 个模块，Phase 2~6 陆续新增 `factor` / `ml` / `market.universe` / `web` 4 个模块。
 
-| # | 模块 | 一句话职责 | Phase 1 必做 |
+| # | 模块 | 一句话职责 | Phase |
 |---|---|---|---|
-| 1 | **`market`** | 行情数据：下载、加载、表达 | ✅ |
-| 2 | **`storage`** | 数据持久化：Parquet 文件读写 | ✅ |
-| 3 | **`strategy`** | 策略基类 + 内置策略 + 指标 | ✅ |
-| 4 | **`execution`** | 应用层服务：把所有组件串起来跑一次回测 | ✅ |
-| 5 | **`broker`** | 撮合器：接收订单、模拟/真实成交 | ✅（仅模拟） |
-| 6 | **`portfolio`** | 账户总账：现金、持仓、权益 | ✅ |
-| 7 | **`risk`** | 风控：信号 → 订单的安检 | ✅ |
-| 8 | **`backtest`** | 回测引擎：事件循环驱动 | ✅ |
-| 9 | **`reporting`** | 绩效报告：QuantStats 集成 | ✅ |
-| 10 | **`commons`** | 横切关注点：Clock / Logger / Config / 类型定义 | ✅ |
-
-> **为什么多了 `commons`？** 治理文档列的 9 个都是"业务模块"，但任何项目都需要一些"工具型"代码（时钟、日志、配置、共享类型）。把这些散在各模块里会造成重复，集中放在 `commons` 里更清晰。**单一职责**的体现。
+| 1 | **`commons`** | 横切关注点：Clock / Logger / Config / 类型定义 | P1 |
+| 2 | **`market`** | 行情数据：下载、加载、表达 | P1 |
+| 3 | **`storage`** | 数据持久化：Parquet 文件读写 | P1 |
+| 4 | **`strategy`** | 策略基类 + 内置策略 + 指标 | P1 |
+| 5 | **`portfolio`** | 账户总账：现金、持仓、权益 | P1 |
+| 6 | **`broker`** | 撮合器：接收订单、模拟/真实成交 | P1 |
+| 7 | **`risk`** | 风控：信号 → 订单的安检 | P1 |
+| 8 | **`backtest`** | 回测引擎：事件循环驱动 + 截面轮动 | P1 |
+| 9 | **`reporting`** | 绩效报告：QuantStats 集成 | P1 |
+| 10 | **`execution`** | 应用层服务：CLI + 组装 + 编排 | P1 |
+| 11 | **`factor`** | 因子计算引擎 + 14 个 A 股因子 + 因子分析（IC/分层/相关性） | P4 |
+| 12 | **`ml`** | LightGBM/XGBoost 训练/预测 + 截面选股 + 实验追踪 | P4 |
+| 13 | **`market.universe`** | 股票池管理：HS300/ZZ500 成分获取 + 面板数据构建 | P5 |
+| 14 | **`web`** | FastAPI 极简 Web 界面：回测/因子/ML/数据管理 | P6 |
 
 ---
 
@@ -917,29 +917,165 @@ quantitative/                          # 项目根目录
 
 ---
 
-## 14. 第四阶段产出总结
+## 14. Phase 2~6 架构演进
+
+> Phase 1 架构设计（§1~§13）保持不变，以下记录 Phase 2~6 的增量变更。
+
+### 14.1 新增模块
+
+#### `factor` — 因子计算引擎（Phase 4）
+
+**职责：** 因子 ABC 抽象 + 14 个 A 股因子 + 因子引擎 + 因子分析（IC/IR/分层/相关性）。
+
+**对外 API：**
+```python
+from qs.factor import FactorABC, FactorEngine, FactorStore
+from qs.factor.analysis import FactorAnalyzer
+from qs.factor.factors import (SMAFactor, EMAFactor, RSIFactor, MACDFactor, ...)
+```
+
+**依赖规则：** 可依赖 `commons`、`market`、`storage`；不可依赖 `strategy`、`broker`、`execution`。
+
+**目录结构：**
+```
+qs/factor/
+├── __init__.py
+├── base.py              # FactorABC
+├── engine.py            # FactorEngine
+├── store.py             # FactorStore (Parquet)
+├── pipeline.py          # FactorPipeline (面板数据加载)
+├── analysis/
+│   ├── __init__.py
+│   ├── ic.py            # IC/IR 分析
+│   ├── layer.py         # 分层回测
+│   ├── correlation.py   # 因子相关性
+│   └── report.py        # 因子分析 HTML 报告
+└── factors/
+    ├── __init__.py
+    └── *.py              # 14 个因子实现
+```
+
+---
+
+#### `ml` — 机器学习选股（Phase 4）
+
+**职责：** LightGBM/XGBoost 训练/预测 + 截面选股 + 时序防泄露 + 实验追踪。
+
+**对外 API：**
+```python
+from qs.ml import CrossSectionalTrainer, MLConfig, MLScoringStrategy
+from qs.ml.tracking import ExperimentTracker
+```
+
+**依赖规则：** 可依赖 `commons`、`factor`（读因子数据）；不可依赖 `broker`、`execution`、`web`。
+
+**目录结构：**
+```
+qs/ml/
+├── __init__.py
+├── types.py             # MLConfig, StockScore
+├── cross_sectional_trainer.py  # LightGBM/XGBoost 截面训练
+└── tracking.py          # ExperimentTracker (MLflow 封装)
+```
+
+---
+
+#### `market.universe` — 股票池管理（Phase 5）
+
+**职责：** HS300/ZZ500 成分股获取 + 面板数据构建。
+
+**对外 API：**
+```python
+from qs.market.universe import UniverseManager
+```
+
+**依赖规则：** 可依赖 `commons`、`market`（数据加载）、`storage`；不可依赖 `strategy`、`backtest`。
+
+---
+
+#### `web` — 极简 Web 界面（Phase 6）
+
+**职责：** FastAPI 提供 HTML 页面，展示回测/因子/ML/数据管理。
+
+**对外 API：**
+```
+python -m qs.web.app     # 启动 Web 服务
+路由：/ /backtest /compare /factor /ml /live /data
+```
+
+**依赖规则：** 可依赖所有模块（Web 是最上层展示层）。
+
+**目录结构：**
+```
+qs/web/
+├── __init__.py
+├── app.py               # FastAPI 应用 + 首页/回测/对比/行情路由
+├── nav.py               # 统一导航栏 + 共享 CSS
+├── factor_pages.py      # 因子分析页面
+├── ml_pages.py          # ML 选股页面
+└── data_pages.py        # 数据管理页面
+```
+
+---
+
+### 14.2 回测引擎扩展（Phase 5）
+
+`backtest` 模块新增 `CrossSectionalEngine`，用于多股截面轮动回测：
+
+- **模式 1：预训练** — 用一次性训练好的模型对全区间打分
+- **模式 2：Walk-forward** — 每个再平衡日用窗口内数据重新训练，消除前视偏差
+- 支持等权持仓、Top-N 选股、可配置再平衡间隔
+
+### 14.3 技术栈变更
+
+| 变更项 | Phase 1 设计 | Phase 6 实际 |
+|---|---|---|
+| 包管理 | pip + requirements.txt | **uv + pyproject.toml** |
+| Web 框架 | ❌ 不引入 | **FastAPI**（Phase 6 引入） |
+| ML 库 | 无 | lightgbm, xgboost, scikit-learn, scipy |
+| 实验追踪 | 无 | mlflow（本地 SQLite） |
+| 数据源 | akshare | akshare（主）+ BaoStock（备用） |
+
+### 14.4 扩展后的依赖矩阵
+
+在原有 10×10 矩阵基础上，新增模块的依赖关系：
+
+| 模块 | 可依赖 | 不可依赖 |
+|---|---|---|
+| **factor** | commons, market, storage | strategy, broker, execution |
+| **ml** | commons, factor, market, storage | broker, execution, web |
+| **market.universe** | commons, market, storage | strategy, backtest |
+| **web** | 所有模块 | 无（最上层） |
+
+### 14.5 项目规模（Phase 6 终态）
+
+| 指标 | Phase 1 设计 | Phase 6 实际 |
+|---|---|---|
+| 生产代码 | ~3000~5000 行 | **15,684 行** |
+| 测试代码 | 1:1~1.5:1 | **14,321 行**（比例 0.91:1） |
+| 测试数 | — | **906 个** |
+| Sprint 数 | — | **29 个** |
+| 一级模块 | 10 | **14** |
+
+---
+
+## 15. 产出总结
 
 ✅ 已完成：
 1. 设计原则（7 条，按优先级）
 2. 三层架构（应用 / 领域 / 基础设施）
-3. 10 个一级模块详细定义（含职责、API、依赖、目录）
+3. 10 + 4 个一级模块详细定义（含职责、API、依赖、目录）
 4. 完整目录结构（具体到文件级）
-5. 模块依赖矩阵（10×10，明确依赖规则）
+5. 模块依赖矩阵（10×10 + 扩展 4 模块）
 6. 端到端架构图
 7. 端到端数据流（从命令到报告）
 8. 6 项关键设计决策的理由
 9. 技术选型最终锁定（运行时 + 开发依赖 + 排除清单）
 10. 跨平台策略、可观测性策略、测试策略
-11. **8 项技术实现细节决策已锁定（A1~A8）**
-
-⏸️ **本阶段停止点**：本文档已完成并固化所有决策。
-
-🚦 **下一步等待用户操作**：
-- 确认无误后回复 **"进入第五阶段"**，我将开始撰写 `roadmap.md`（开发路线图，把 Phase 1 拆解到 Epic → Feature → Task → SubTask，每个 Task 控制在 200~500 行）
+11. **Phase 2~6 架构演进记录（§14）**
 
 ---
 
-**文档版本：** v1.0
-**生成时间：** 2026-06-02
-**上一阶段：** domain_model.md（已确认）
-**下一阶段：** roadmap.md（待用户确认 A1~A8 后启动）
+**文档版本：** v2.0
+**最后更新：** 2026-06-04
+**当前状态：** Phase 1~6 全部完成，906 测试全绿

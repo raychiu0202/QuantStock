@@ -4,44 +4,62 @@
 
 ---
 
-## 当前 Sprint：Phase 4 Sprint 4（收尾）✅ 完成
+## 当前 Sprint：Phase 6 Sprint 5（收尾）✅ 完成
 
-> 目标：实验追踪 + CLI + 集成测试，Phase 4 全部 4 个 Sprint 收官。
+> 目标：统一导航 + 数据管理页面 + Walk-forward 滚动训练，Phase 5~6 全部收官。
 
 ### 状态
 
 ✅ **已完成**
 
-### Phase 4 总览（4 Sprint）
+### Phase 6 总览（1 Sprint）
 
 | Sprint | 交付 | 测试数 | 状态 |
 |---|---|---|---|
-| S1 | Factor Engine（14 因子 + Engine + Store） | 806 | ✅ |
-| S2 | Factor Analysis（IC/分层/相关性/报告） | 824 | ✅ |
-| S3 | ML Stock Scoring（训练/预测/MLScoringStrategy） | 824 | ✅ |
-| S4 | Tracking + CLI + 集成测试 | 824 | ✅ |
+| S5 | 统一导航 + 数据管理页面 + Walk-forward | 906 | ✅ |
 
 ### 核心交付
 
-- **Factor 引擎**：Factor ABC + 14 个 A 股因子 + FactorEngine + FactorStore
-- **因子分析**：IC/IR 分析 + 分层回测 + 因子相关性 + 冗余检测 + HTML 报告
-- **ML 选股**：LightGBM/XGBoost 训练/预测 + 时序防泄露切分 + 特征重要性
-- **MLScoringStrategy**：ML→Strategy 唯一适配器
-- **ExperimentTracker**：MLflow 封装（本地 SQLite）
-- **CLI 命令**：`qs factor compute/analyze` + `qs ml train/predict/backtest`
-- **集成测试**：因子管道 + ML 管道全流程 E2E
+- **统一导航栏**：`qs/web/nav.py` — 所有 Web 页面共用导航 + CSS
+- **数据管理页面**：`/data` — 已下载标的列表 + 存储统计
+- **Walk-forward 模式**：`CrossSectionalEngine(walk_forward=True)` — 消除前视偏差
+- **CLI 命令**：`qs run-rotation --walk-forward --train-window 120`
+- **Walk-forward 测试**：3 个新增测试验证滚动训练逻辑
 
-**测试：** 824 全绿，ruff + mypy（1 遗留） + import-linter（11/11）全通过。
+**测试：** 906 全绿，ruff + mypy + import-linter 全通过。
 
-### 新增依赖
+---
 
-```
-scipy>=1.17.1, lightgbm>=4.0, xgboost>=2.0, scikit-learn>=1.3, joblib>=1.3, mlflow>=2.8
-```
+## Phase 5 Sprint 记录
+
+### Phase 5 Sprint（2026-06-04）✅ 完成
+
+- **UniverseManager**：HS300/ZZ500 成分股获取 + 面板数据构建
+- **FactorPipeline.load_panel()**：多股因子 + close 面板数据
+- **CrossSectionalEngine**：多股截面轮动回测引擎（预训练 + Walk-forward 双模式）
+- **CLI**：`qs run-rotation` 命令
+- **测试**：12 个新增测试（含 3 个 Walk-forward）
+
+---
+
+## Phase 6 Sprint 记录
+
+### Phase 6 Sprint（2026-06-04）✅ 完成
+
+- **Web 界面**：首页 + 回测 + 对比 + 行情 + 模拟盘（FastAPI）
+- **因子页面**：IC 分析 + 分层 + 相关性 + HTML 报告
+- **ML 页面**：训练 + 预测 + 选股结果展示
+- **统一导航**：`qs/web/nav.py` 共享导航栏
+- **数据管理**：`/data` 展示已下载标的 + 存储统计
+- **Walk-forward**：滚动训练消除前视偏差
 
 ---
 
 ## 历史 Sprint 记录
+
+### Phase 4 Sprint 4（2026-06-04）✅ 完成
+
+实验追踪 + CLI + 集成测试。824 测试全绿。
 
 ### Phase 3 Sprint 7（2026-06-04）✅ 完成
 
@@ -97,4 +115,4 @@ scipy>=1.17.1, lightgbm>=4.0, xgboost>=2.0, scikit-learn>=1.3, joblib>=1.3, mlfl
 
 ---
 
-**最后更新：** 2026-06-04（Phase 4 完成）
+**最后更新：** 2026-06-04（Phase 6 完成，906 测试全绿）
