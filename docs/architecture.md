@@ -456,28 +456,29 @@ qs/commons/
 
 ```
 quantitative/                          # 项目根目录
-├── pyproject.toml                     # 项目元信息（替代 setup.py）
-├── requirements.txt                   # pip 依赖锁定（Phase 1 决策）
-├── requirements-dev.txt               # 开发依赖（pytest, ruff, mypy 等）
+├── pyproject.toml                     # 项目元信息（uv + PEP 621）
+├── uv.lock                            # uv 依赖锁定
 ├── README.md                          # 入门文档
 ├── Makefile                           # make dev / make test 等便捷命令
 │
-├── docs/                              # 设计文档（第五阶段会扩展）
-│   ├── vision.md                      ⏳ Phase 6
+├── docs/                              # 设计文档
+│   ├── vision.md                      ✅
 │   ├── prd.md                         ✅
 │   ├── domain_model.md                ✅
 │   ├── architecture.md                ✅ (本文件)
-│   └── roadmap.md                     ⏳ Phase 5
+│   ├── roadmap.md                     ✅
+│   ├── generate_manual.py             ✅ Word 用户手册生成器
+│   └── screenshots/                   ✅ 手册截图
 │
-├── context/                           # 工作上下文（Phase 6 建立）
-│   ├── current_task.md                ⏳
-│   ├── current_sprint.md              ⏳
-│   ├── decision_log.md                ⏳
-│   └── completed_tasks.md             ⏳
+├── context/                           # 工作上下文
+│   ├── current_sprint.md              ✅
+│   ├── decision_log.md                ✅
+│   └── ...
 │
 ├── data/                              # 数据存储（git ignore）
-│   ├── raw/                           # akshare 原始下载（不复权）
-│   ├── adjusted/                      # 复权后的 Parquet
+│   ├── raw/                           # akshare/BaoStock 原始下载
+│   ├── factors/                       # 因子指标数据
+│   ├── models/                        # ML 模型文件
 │   └── reports/                       # 回测报告输出
 │
 ├── qs/                                # 主包（所有代码在这里）
@@ -489,15 +490,23 @@ quantitative/                          # 项目根目录
 │   │   ├── clock.py
 │   │   ├── logging.py
 │   │   ├── config.py
+│   │   ├── signal.py
 │   │   └── types.py
 │   │
 │   ├── market/                        # 行情数据
 │   │   ├── __init__.py
 │   │   ├── types.py                   # MarketData, Timeframe
 │   │   ├── feed.py                    # DataFeed + ParquetDataFeed
+│   │   ├── live_feed.py               # 实时行情（BaoStock）
+│   │   ├── multi_feed.py              # 多股数据面板
+│   │   ├── universe.py                # 股票池（HS300/ZZ500）
+│   │   ├── batch_loader.py            # 批量下载器
+│   │   ├── screener.py                # 条件选股
+│   │   ├── sector.py                  # 行业分类
 │   │   └── loaders/
 │   │       ├── __init__.py
-│   │       └── akshare_loader.py
+│   │       ├── akshare_loader.py      # akshare 数据源（主）
+│   │       └── baostock_loader.py     # BaoStock 数据源（备用）
 │   │
 │   ├── storage/                       # 持久化
 │   │   ├── __init__.py
@@ -508,42 +517,95 @@ quantitative/                          # 项目根目录
 │   ├── strategy/                      # 策略
 │   │   ├── __init__.py
 │   │   ├── base.py                    # Strategy 抽象基类
+│   │   ├── portfolio_strategy.py      # 组合策略基类
 │   │   ├── indicators/
 │   │   │   ├── __init__.py
 │   │   │   ├── base.py
 │   │   │   ├── sma.py
 │   │   │   ├── ema.py
 │   │   │   ├── rsi.py
-│   │   │   └── macd.py
+│   │   │   ├── atr.py
+│   │   │   ├── bollinger_bands.py
+│   │   │   ├── high_low_channel.py
+│   │   │   ├── roc.py
+│   │   │   └── volume_ma.py
 │   │   └── builtin/
 │   │       ├── __init__.py
-│   │       └── ma_cross.py
+│   │       ├── ma_cross.py
+│   │       ├── momentum.py
+│   │       ├── bollinger_revert.py
+│   │       ├── trend_breakout.py
+│   │       ├── combined.py
+│   │       ├── ml_scoring.py
+│   │       └── ml_top_n.py
 │   │
 │   ├── portfolio/                     # 账户总账
 │   │   ├── __init__.py
 │   │   ├── position.py
 │   │   ├── portfolio.py
-│   │   ├── view.py                    # PortfolioView 只读视图
-│   │   └── snapshot.py                # EquitySnapshot
+│   │   ├── snapshot.py
+│   │   ├── attribution.py
+│   │   ├── correlation.py
+│   │   └── sector_analysis.py
 │   │
 │   ├── broker/                        # 撮合器
 │   │   ├── __init__.py
-│   │   ├── base.py
-│   │   ├── simulated.py
+│   │   ├── order.py
+│   │   ├── broker.py
+│   │   ├── fees.py
 │   │   ├── slippage.py
-│   │   └── fees.py
+│   │   ├── paper_broker.py
+│   │   └── live_broker.py
 │   │
 │   ├── risk/                          # 风控
 │   │   ├── __init__.py
 │   │   ├── base.py
 │   │   ├── basic.py
-│   │   └── rules.py
+│   │   ├── live_risk.py
+│   │   └── portfolio_risk.py
 │   │
 │   ├── backtest/                      # 回测引擎
 │   │   ├── __init__.py
 │   │   ├── engine.py
-│   │   ├── config.py
-│   │   └── result.py
+│   │   ├── types.py
+│   │   ├── cross_sectional_engine.py  # 截面轮动回测
+│   │   └── validator.py              # 回测结果校验
+│   │
+│   ├── factor/                        # 因子系统
+│   │   ├── __init__.py
+│   │   ├── base.py
+│   │   ├── engine.py
+│   │   ├── pipeline.py
+│   │   ├── store.py
+│   │   ├── builtin/                   # 14 个 A 股因子
+│   │   │   ├── __init__.py
+│   │   │   ├── momentum.py
+│   │   │   ├── reversal.py
+│   │   │   ├── volatility.py
+│   │   │   ├── volume_price.py
+│   │   │   ├── technical.py
+│   │   │   └── fundamental_proxy.py
+│   │   └── analysis/                  # 因子分析
+│   │       ├── __init__.py
+│   │       ├── ic.py
+│   │       ├── quantile.py
+│   │       ├── correlation.py
+│   │       ├── cross_sectional.py
+│   │       └── report.py
+│   │
+│   ├── ml/                            # 机器学习
+│   │   ├── __init__.py
+│   │   ├── types.py
+│   │   ├── dataset.py
+│   │   ├── trainer.py
+│   │   ├── predictor.py
+│   │   ├── cross_sectional_trainer.py
+│   │   ├── feature_importance.py
+│   │   └── tracking.py               # MLflow 集成
+│   │
+│   ├── simulation/                    # 模拟盘
+│   │   ├── __init__.py
+│   │   └── paper_engine.py
 │   │
 │   ├── reporting/                     # 绩效报告
 │   │   ├── __init__.py
@@ -551,18 +613,37 @@ quantitative/                          # 项目根目录
 │   │   ├── quantstats_reporter.py
 │   │   └── formatters.py
 │   │
+│   ├── web/                           # FastAPI Web 界面
+│   │   ├── __init__.py
+│   │   ├── app.py                     # 应用工厂 + 路由注册
+│   │   ├── nav.py                     # 统一导航 + 共享样式
+│   │   ├── data_pages.py             # 数据管理页面
+│   │   ├── factor_pages.py           # 因子分析页面
+│   │   ├── ml_pages.py              # ML 选股页面
+│   │   ├── rotation_pages.py         # 轮动回测页面
+│   │   └── dashboard.py             # 仪表盘
+│   │
 │   └── execution/                     # 应用层 / 用户入口
 │       ├── __init__.py
 │       ├── runner.py
+│       ├── batch_runner.py
+│       ├── optimizer.py
+│       ├── param_scanner.py
+│       ├── portfolio_runner.py
+│       ├── portfolio_evaluator.py
+│       ├── walk_forward.py
+│       ├── evaluator.py
+│       ├── trading_engine.py
+│       ├── environment.py
 │       └── cli/
 │           ├── __init__.py
 │           ├── main.py
-│           ├── download_cmd.py
-│           └── backtest_cmd.py
+│           ├── factor_cmd.py
+│           └── ml_cmd.py
 │
 ├── tests/                             # 测试（镜像 qs/ 结构）
-│   ├── conftest.py                    # pytest 共享 fixture
-│   ├── unit/
+│   ├── conftest.py
+│   ├── unit/                          # 906 个单元测试
 │   │   ├── market/
 │   │   ├── storage/
 │   │   ├── strategy/
@@ -570,47 +651,40 @@ quantitative/                          # 项目根目录
 │   │   ├── broker/
 │   │   ├── risk/
 │   │   ├── backtest/
+│   │   ├── factor/
+│   │   ├── ml/
+│   │   ├── web/
 │   │   └── ...
-│   ├── integration/                   # 跨模块集成测试
-│   │   └── test_full_backtest.py
-│   └── e2e/                           # 端到端（CLI 调用）
-│       └── test_cli_ma_cross.py
-│
-├── examples/                          # Jupyter 示例（P1，可后置）
-│   ├── 01_download_and_visualize.ipynb
-│   ├── 02_first_strategy.ipynb
-│   └── 03_read_report.ipynb
+│   ├── integration/
+│   └── e2e/
 │
 └── scripts/                           # 杂项脚本
-    └── verify_cross_platform.sh       # 三平台冒烟测试
 ```
-
-**约定：**
-- `qs/` 目录代码总规模 Phase 1 控制在 **~3000~5000 行**（不含测试）
-- 测试代码与生产代码比例预期 **1:1 ~ 1.5:1**（TDD 习惯）
-- 任何文件 > 500 行必须拆
-- 任何函数 > 50 行必须拆
-
----
 
 ## 5. 模块依赖矩阵
 
 > 读法：行表示"调用方"，列表示"被调用方"。✅ = 可以依赖；❌ = 禁止依赖；🔴 = 自身。
+> Phase 1 的 10 模块矩阵已扩展为 15 模块（加入 factor/ml/web/simulation/market.universe）。
 
-| 调用方 ↓ \ 被调用方 → | commons | market | storage | strategy | portfolio | broker | risk | backtest | reporting | execution |
-|---|---|---|---|---|---|---|---|---|---|---|
-| **commons**    | 🔴 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **market**     | ✅ | 🔴 | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **storage**    | ✅ | ❌ | 🔴 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **strategy**   | ✅ | ✅ | ❌ | 🔴 | ✅(只读) | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **portfolio**  | ✅ | ✅ | ❌ | ❌ | 🔴 | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **broker**     | ✅ | ✅ | ❌ | ❌ | ❌ | 🔴 | ❌ | ❌ | ❌ | ❌ |
-| **risk**       | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | 🔴 | ❌ | ❌ | ❌ |
-| **backtest**   | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | 🔴 | ❌ | ❌ |
-| **reporting**  | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | 🔴 | ❌ |
-| **execution**  | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🔴 |
+| 调用方 ↓ \ 被调用方 → | commons | market | storage | strategy | portfolio | broker | risk | backtest | reporting | execution | factor | ml | web | simulation | market.u |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **commons**    | 🔴 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **market**     | ✅ | 🔴 | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| **storage**    | ✅ | ❌ | 🔴 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **strategy**   | ✅ | ✅ | ❌ | 🔴 | ✅(只读) | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **portfolio**  | ✅ | ✅ | ❌ | ❌ | 🔴 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **broker**     | ✅ | ✅ | ❌ | ❌ | ✅ | 🔴 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **risk**       | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ | 🔴 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **backtest**   | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | 🔴 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **reporting**  | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | 🔴 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **execution**  | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🔴 | ✅ | ✅ | ❌ | ✅ | ✅ |
+| **factor**     | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | 🔴 | ❌ | ❌ | ❌ | ❌ |
+| **ml**         | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | 🔴 | ❌ | ❌ | ❌ |
+| **web**        | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | 🔴 | ✅ | ✅ |
+| **simulation** | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | 🔴 | ❌ |
+| **market.u**   | ✅ | 🔴 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | 🔴 |
 
-**校验机制：** 用 `import-linter`（或自研轻量脚本）在 CI 中强制检查依赖规则，违反即构建失败。
+**注：** market.universe 是 market 的子模块，标记为 market.u 以节省列宽。web 是顶层 UI，可依赖大多数模块。
 
 ---
 
@@ -793,16 +867,28 @@ quantitative/                          # 项目根目录
 
 | 库 | 版本约束 | 用途 |
 |---|---|---|
-| **python** | `>=3.11` | 类型系统、match-case、性能 |
+| **python** | `>=3.11,<3.15` | 类型系统、match-case、性能 |
 | **pandas** | `>=2.0,<3.0` | DataFrame 操作 |
 | **numpy** | `>=1.24` | 数值计算 |
 | **pyarrow** | `>=14.0` | Parquet 读写 |
-| **akshare** | `>=1.12` | A 股数据源 |
+| **akshare** | `>=1.12` | A 股数据源（主） |
+| **baostock** | — | A 股数据源（备用，实时行情） |
 | **quantstats** | `>=0.0.62` | 绩效报告 |
 | **loguru** | `>=0.7` | 日志 |
 | **pydantic** | `>=2.5,<3.0` | 配置校验（仅基础设施层） |
 | **pydantic-settings** | `>=2.1` | Settings 加载 |
 | **click** | `>=8.1` | CLI 框架 |
+| **matplotlib** | `>=3.7` | 图表绘制 |
+| **fastapi** | `>=0.136.3` | Web 界面框架 |
+| **uvicorn** | `>=0.48.0` | ASGI 服务器 |
+| **scipy** | `>=1.17.1` | 科学计算（优化器） |
+| **lightgbm** | `>=4.0` | ML 模型（梯度提升） |
+| **xgboost** | `>=2.0` | ML 模型（梯度提升） |
+| **scikit-learn** | `>=1.3` | ML 工具（数据集划分等） |
+| **joblib** | `>=1.3` | 模型序列化 |
+| **mlflow** | `>=2.8` | ML 实验追踪 |
+| **python-multipart** | `>=0.0.32` | FastAPI 表单处理 |
+| **python-docx** | `>=1.2.0` | Word 文档生成 |
 
 ### 9.2 开发依赖
 
@@ -816,17 +902,15 @@ quantitative/                          # 项目根目录
 | **pre-commit** | git hooks |
 | **import-linter** | 依赖规则校验 |
 | **radon** | 圈复杂度 / 行数检查 |
+| **httpx** | Web 测试 HTTP 客户端 |
 
-### 9.3 明确不引入（Phase 1~3 全程）
+### 9.3 明确不引入
 
-❌ uv / Poetry（用 pip + requirements.txt）
 ❌ 任何 ORM（SQLAlchemy 等）
 ❌ 任何数据库（SQLite / Redis / ClickHouse 等）
-❌ asyncio / trio（全同步）
 ❌ 消息队列（Kafka / Redis Stream）
-❌ Web 框架（FastAPI / Flask）
 ❌ GUI 框架（PySide / Tkinter）
-❌ Docker（Phase 3 实盘前再引入）
+❌ Docker（实盘前再引入）
 ❌ Jupyter 仅作为研究工具，不进生产代码路径
 
 ---

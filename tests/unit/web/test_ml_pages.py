@@ -13,7 +13,7 @@ class TestMLPages:
     def test_ml_page(self) -> None:
         resp = client.get("/ml")
         assert resp.status_code == 200
-        assert "ML 选股" in resp.text
+        assert "已保存模型" in resp.text
 
     def test_ml_page_has_models_section(self) -> None:
         resp = client.get("/ml")

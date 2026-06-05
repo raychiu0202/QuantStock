@@ -11,7 +11,7 @@ from fastapi import APIRouter, Query
 from fastapi.responses import HTMLResponse
 
 from qs.storage.paths import StoragePath
-from qs.web.nav import _SHARED_CSS, _build_nav
+from qs.web.nav import _SEARCH_SELECT_JS, _SHARED_CSS, _build_nav, _build_search_select
 
 __all__ = ["router"]
 
@@ -48,7 +48,8 @@ async def ml_page() -> Any:
             f"</tr>"
         )
 
-    symbols = _get_available_factor_symbols()
+    symbols = _get_available_factor_symbols_list()
+    sym_select = _build_search_select("symbol", symbols, placeholder="输入代码搜索标的...")
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
@@ -56,7 +57,6 @@ async def ml_page() -> Any:
 <title>ML选股 — qs</title>
 <style>{_SHARED_CSS}</style></head><body>
 {_build_nav("/ml")}
-<h1>ML 选股</h1>
 <div class="card">
 <h2>已保存模型</h2>
 <table>
@@ -67,23 +67,41 @@ async def ml_page() -> Any:
 <h2>训练新模型</h2>
 <form action="/ml/train-form" method="get">
 <div class="grid">
-<div><label>标的</label><select name="symbol"><option value="">选择标的</option>{symbols}</select></div>
+<div><label>标的</label>{sym_select}</div>
 <div><label>模型类型</label><select name="model_type"><option value="lightgbm">LightGBM</option><option value="xgboost">XGBoost</option></select></div>
 <div><label>树数量</label><input name="n_estimators" value="100" type="number"></div>
 <div><label>&nbsp;</label><button type="submit">训练</button></div>
 </div></form></div>
+<div class="page-help">
+<h4>这个页面解决什么问题</h4>
+<p>用机器学习模型给<b>单只股票</b>打分，看 14 个因子中哪些对预测股价最有用。
+适合深入研究单只股票。如果你想从几百只股票里选 Top-10，请用「轮动回测」。</p>
+<h4>结果怎么看</h4>
+<ul>
+<li><b>评级</b>：A/B 模型有效，C/D 效果差（金融数据噪声大，D 很正常）</li>
+<li><b>R²</b>：模型预测准确度。0.1~0.3 算正常，金融数据不会太高</li>
+<li><b>特征重要性</b>：哪些因子对模型决策最有影响，帮助理解"什么因素在驱动股价"</li>
+</ul>
+<h4>使用说明</h4>
+<ol>
+<li>确保目标标的已有因子数据（先到「数据管理」下载并计算因子）</li>
+<li>选择标的和模型类型，点击「训练」</li>
+</ol>
+</div>
+{_SEARCH_SELECT_JS}
 </body></html>"""
 
 
-def _get_available_factor_symbols() -> str:
-    """获取有因子数据的标的列表（HTML options）。"""
+def _get_available_factor_symbols_list() -> list[tuple[str, str]]:
+    """获取有因子数据的标的列表 [(value, label), ...]。"""
     paths = StoragePath()
     opts = []
     for p in sorted(paths.factors_dir.glob("*_factors.parquet")):
         parts = p.stem.split("_")
         if len(parts) >= 2:
-            opts.append(f'<option value="{parts[0]}">{parts[0]}</option>')
-    return "".join(opts)
+            sym = parts[0]
+            opts.append((sym, sym))
+    return opts
 
 
 @router.get("/ml/train-form", response_class=HTMLResponse)
@@ -162,7 +180,6 @@ async def ml_train_form(
 <title>训练结果 — {symbol}</title>
 <style>{_SHARED_CSS}</style></head><body>
 {_build_nav("/ml")}
-<h1><a href='/ml'>ML</a> — {symbol} ({mt.value})</h1>
 <div class="card" style="display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;text-align:center">
 <div class="metric"><div class="value" style="color:{gc}">{grade}</div><div class="label">评级</div></div>
 <div class="metric"><div class="value">{result.train_score:+.4f}</div><div class="label">训练R²</div></div>
@@ -199,6 +216,15 @@ data.forEach((d, i) => {{
 }}
 </script>
 <p style="color:#888;margin-top:1rem;">样本: 训练 {result.n_train} / 验证 {result.n_val} / 测试 {result.n_test}，模型已保存</p>
+<div class="page-help">
+<h4>结果怎么看</h4>
+<ul>
+<li><b>评级</b>：A/B 模型有效，C/D 效果差（金融数据噪声大，C/D 很正常）</li>
+<li><b>R²</b>：模型预测准确度，0~1 之间。0.1~0.3 算正常，金融数据不会太高</li>
+<li><b>特征重要性</b>：哪些因子对模型决策最有影响，帮助理解"什么因素在驱动这只股票"</li>
+<li>数据被分为训练集（训练模型）、验证集（调参）、测试集（最终评估）三部分</li>
+</ul>
+</div>
 </body></html>"""
 
 
@@ -222,7 +248,6 @@ async def ml_score_page(
 <title>股票评分 — {model}</title>
 <style>{_SHARED_CSS}</style></head><body>
 {_build_nav("/ml")}
-<h1><a href='/ml'>ML</a> — {model} 评分</h1>
 <div class="card" style="color:#888;text-align:center;">
 模型: {model} | Top-{top_n} 推荐
 </div>

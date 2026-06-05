@@ -92,9 +92,8 @@ class BasicRiskManager(RiskManager):
         return portfolio.drawdown >= self._rules.max_drawdown
 
     def _daily_loss_exceeded(self, portfolio: Portfolio) -> bool:
-        """检查单日亏损是否超限。"""
-        pnl_pct = portfolio.total_pnl / portfolio.initial_cash
-        return pnl_pct <= -self._rules.daily_loss_limit
+        """检查单日亏损是否超限（基于当日盈亏，非累积盈亏）。"""
+        return portfolio.daily_pnl_pct <= -self._rules.daily_loss_limit
 
     def _get_position_value(self, portfolio: Portfolio, symbol: Symbol) -> float:
         """获取某标的的持仓市值。"""

@@ -14,10 +14,9 @@ class TestDataPage:
         resp = client.get("/data")
         assert resp.status_code == 200
         html = resp.text
-        assert "数据管理" in html
-        assert "原始数据" in html
-        assert "因子数据" in html
-        assert "qs" in html
+        assert "下载单股数据" in html
+        assert "批量下载" in html
+        assert "计算分析数据" in html
 
     def test_data_page_has_nav(self) -> None:
         resp = client.get("/data")
@@ -30,6 +29,5 @@ class TestDataPage:
     def test_data_page_has_metrics(self) -> None:
         resp = client.get("/data")
         html = resp.text
-        assert "原始数据标的" in html
-        assert "因子数据标的" in html
-        assert "总存储" in html
+        assert "已下载股票" in html
+        assert "可分析" in html

@@ -179,8 +179,26 @@
 
 *（暂无变更记录）*
 
+### DEC-007 变更：包管理迁移到 uv
+
+- **撤销编号：** DEC-007
+- **日期：** 2026-06
+- **说明：** 包管理从 pip+requirements.txt 切换为 uv+pyproject.toml。项目已全面迁移到 uv 作为包管理器，使用 pyproject.toml 管理依赖。原 DEC-007 中关于 pip 单一包管理器的约束不再适用。
+
+### DEC-008 变更：数据源扩展为双源
+
+- **撤销编号：** DEC-008
+- **日期：** 2026-06
+- **说明：** 数据源从 akshare 单一源扩展为 akshare（主）+ BaoStock（备用）。akshare 作为主数据源用于行情数据和因子计算，BaoStock 作为备用数据源提高数据获取可靠性。原 DEC-008 中关于 akshare 单一数据源的约束不再适用。
+
+### DEC-040 变更：解禁 Phase 4~6 引入的依赖
+
+- **撤销编号：** DEC-040
+- **日期：** 2026-06
+- **说明：** Phase 4~6 引入了 Web UI（FastAPI + uvicorn）、ML 训练（LightGBM/XGBoost/scikit-learn）、实验管理（MLflow）、文档生成（python-docx）等依赖。原 Phase 1 约束中关于纯标准库/纯 pip 的限制已不再适用，这些依赖已写入 pyproject.toml [project.dependencies]。
+
 ---
 
 **文档版本：** v1.0
-**最后更新：** 2026-06-02
+**最后更新：** 2026-06-05
 **下次审阅：** Phase 1 完成时（Sprint 8 末）

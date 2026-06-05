@@ -7,14 +7,14 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from qs.web.app import (
+from qs.web.app import app
+from qs.web.backtest_pages import (
     _build_chart_js,
     _build_form,
-    _build_multi_chart_js,
     _get_available_symbols,
     _metric_card,
-    app,
 )
+from qs.web.compare_pages import _build_multi_chart_js
 
 
 @pytest.fixture()
@@ -75,7 +75,7 @@ class TestHelperFunctions:
 
 
 class TestGetAvailableSymbols:
-    @patch("qs.web.app.StoragePath")
+    @patch("qs.web.backtest_pages.StoragePath")
     def test_returns_symbols(self, mock_paths_cls: MagicMock) -> None:
         """获取可用标的列表。"""
         mock_path1 = MagicMock()
@@ -94,7 +94,7 @@ class TestGetAvailableSymbols:
         assert {"symbol": "600519", "file": str(mock_path1)} in symbols
         assert {"symbol": "000858", "file": str(mock_path2)} in symbols
 
-    @patch("qs.web.app.StoragePath")
+    @patch("qs.web.backtest_pages.StoragePath")
     def test_excludes_etf_510(self, mock_paths_cls: MagicMock) -> None:
         """排除 510 开头的 ETF。"""
         mock_path = MagicMock()
@@ -108,20 +108,20 @@ class TestGetAvailableSymbols:
 
 
 class TestEndpoints:
-    @patch("qs.web.app._get_available_symbols", return_value=[])
+    @patch("qs.web.backtest_pages._get_available_symbols", return_value=[])
     def test_index_page(self, mock_symbols: MagicMock, client: TestClient) -> None:
         """GET / 返回 HTML 主页。"""
         response = client.get("/")
         assert response.status_code == 200
         assert "qs" in response.text
 
-    @patch("qs.web.app._get_available_symbols", return_value=[])
+    @patch("qs.web.backtest_pages._get_available_symbols", return_value=[])
     def test_api_symbols(self, mock_symbols: MagicMock, client: TestClient) -> None:
         """GET /api/symbols 返回 JSON。"""
         response = client.get("/api/symbols")
         assert response.status_code == 200
 
-    @patch("qs.web.app._run_backtest")
+    @patch("qs.web.backtest_pages._run_backtest")
     def test_api_backtest_error(self, mock_run: MagicMock, client: TestClient) -> None:
         """GET /api/backtest 返回错误信息。"""
         mock_run.return_value = {"error": "无数据: 000001"}
@@ -133,8 +133,8 @@ class TestEndpoints:
         data = response.json()
         assert "error" in data
 
-    @patch("qs.web.app._get_available_symbols", return_value=[])
-    @patch("qs.web.app._run_backtest")
+    @patch("qs.web.backtest_pages._get_available_symbols", return_value=[])
+    @patch("qs.web.backtest_pages._run_backtest")
     def test_backtest_page_error(
         self, mock_run: MagicMock, mock_symbols: MagicMock, client: TestClient
     ) -> None:
@@ -147,8 +147,8 @@ class TestEndpoints:
         assert response.status_code == 200
         assert "错误" in response.text
 
-    @patch("qs.web.app._get_available_symbols", return_value=[])
-    @patch("qs.web.app._run_backtest")
+    @patch("qs.web.backtest_pages._get_available_symbols", return_value=[])
+    @patch("qs.web.backtest_pages._run_backtest")
     def test_compare_page_no_data(
         self, mock_run: MagicMock, mock_symbols: MagicMock, client: TestClient
     ) -> None:

@@ -38,6 +38,7 @@ class Portfolio:
     equity_curve: list[EquitySnapshot] = field(default_factory=list)
     trades: list[Trade] = field(default_factory=list)
     _peak_equity: float = 0.0
+    _prev_day_equity: float = 0.0
 
     @classmethod
     def create(cls, initial_cash: float) -> Portfolio:
@@ -56,6 +57,7 @@ class Portfolio:
             raise ValueError(f"初始资金必须为正数，实际：{initial_cash}")
         pf = cls(initial_cash=initial_cash, cash=initial_cash)
         pf._peak_equity = initial_cash
+        pf._prev_day_equity = initial_cash
         return pf
 
     @property
@@ -75,6 +77,13 @@ class Portfolio:
         if self._peak_equity <= 0:
             return 0.0
         return (self._peak_equity - self.current_equity) / self._peak_equity
+
+    @property
+    def daily_pnl_pct(self) -> float:
+        """当日盈亏比例（相对于前一日收盘权益）。"""
+        if self._prev_day_equity <= 0:
+            return 0.0
+        return (self.current_equity - self._prev_day_equity) / self._prev_day_equity
 
     def apply_trade(self, trade: Trade) -> None:
         """应用成交回报：扣/加现金，更新 Position。
@@ -123,6 +132,9 @@ class Portfolio:
         # 更新峰值
         if equity > self._peak_equity:
             self._peak_equity = equity
+
+        # 记录前一日权益（供日度风控使用）
+        self._prev_day_equity = equity
 
         snap = EquitySnapshot(
             timestamp=timestamp,
