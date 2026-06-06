@@ -152,3 +152,40 @@ class TestRiskStop:
         ).run()
         assert result.stopped_by_risk
         assert result.bars_processed < 5
+
+
+class _CrashOnBar3Strategy(Strategy):
+    """前 2 根 bar 买入，第 3 根 bar 抛异常，后续 bar 卖出。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._bar_count = 0
+
+    def on_bar(self, bar: MarketData) -> None:
+        self._bar_count += 1
+        if self._bar_count == 1:
+            self.buy("buy", quantity=100)
+        elif self._bar_count == 3:
+            raise ValueError("simulated strategy error")
+        elif self._bar_count == 5:
+            self.sell("sell", quantity=100)
+
+
+class TestStrategyException:
+    def test_engine_survives_strategy_exception(self) -> None:
+        """策略抛异常时引擎不崩溃，跳过该 bar 继续运行。"""
+        bars = _make_bars(5, close=10.0)
+        result = _make_engine(bars, strategy=_CrashOnBar3Strategy()).run()
+        # 引擎完成，没有崩溃
+        assert result is not None
+        assert not result.stopped_by_risk
+        assert result.bars_processed == 5
+
+    def test_signals_after_exception_still_work(self) -> None:
+        """异常 bar 后的信号仍正常处理。"""
+        bars = _make_bars(5, close=10.0)
+        result = _make_engine(bars, strategy=_CrashOnBar3Strategy()).run()
+        # bar 1 买入 + bar 5 卖出 = 2 笔交易（bar 3 异常被跳过）
+        assert len(result.portfolio.trades) == 2
+        assert result.portfolio.trades[0].side == "buy"
+        assert result.portfolio.trades[1].side == "sell"

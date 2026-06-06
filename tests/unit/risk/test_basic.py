@@ -151,6 +151,62 @@ class TestDailyLossLimit:
         order = rm.check(_long_signal(100), pf, price=9.3)
         assert order is None
 
+    def test_rejects_after_prior_gain_then_daily_drop(self) -> None:
+        """前期盈利后，当日回撤超限仍触发止损（非累积盈亏）。"""
+        pf = Portfolio.create(initial_cash=100000.0)
+        # Day 1: 买入 9000 股 @ 10.0
+        pf.apply_trade(
+            Trade(
+                order_id=1,
+                timestamp=datetime(2024, 1, 1, tzinfo=_SHANGHAI),
+                symbol=Symbol("510300"),
+                side="buy",
+                price=10.0,
+                quantity=9000,
+                commission=270.0,
+                stamp_duty=0.0,
+            )
+        )
+        # Day 1 收盘: 涨到 11.0 → equity ≈ 8730 + 99000 = 107730（盈利 ~7.7%）
+        pf.update_market_price(Symbol("510300"), 11.0)
+        pf.snapshot(datetime(2024, 1, 1, 15, 0, tzinfo=_SHANGHAI))
+        # _prev_day_equity now = 107730
+
+        # Day 2: 跌到 10.2 → equity ≈ 8730 + 91800 = 100530
+        # 当日亏损 = (100530 - 107730) / 107730 ≈ -6.7% > 5% → 触发止损
+        pf.update_market_price(Symbol("510300"), 10.2)
+        rules = RiskRules(daily_loss_limit=0.05)
+        rm = BasicRiskManager(rules)
+        order = rm.check(_long_signal(100), pf, price=10.2)
+        assert order is None  # 应触发日止损
+
+    def test_allows_after_prior_gain_then_small_drop(self) -> None:
+        """前期盈利后，当日小回撤不触发止损。"""
+        pf = Portfolio.create(initial_cash=100000.0)
+        pf.apply_trade(
+            Trade(
+                order_id=1,
+                timestamp=datetime(2024, 1, 1, tzinfo=_SHANGHAI),
+                symbol=Symbol("510300"),
+                side="buy",
+                price=10.0,
+                quantity=9000,
+                commission=270.0,
+                stamp_duty=0.0,
+            )
+        )
+        # Day 1 收盘: 涨到 11.0
+        pf.update_market_price(Symbol("510300"), 11.0)
+        pf.snapshot(datetime(2024, 1, 1, 15, 0, tzinfo=_SHANGHAI))
+
+        # Day 2: 跌到 10.8 → equity ≈ 8730 + 97200 = 105930
+        # 当日亏损 = (105930 - 107730) / 107730 ≈ -1.7% < 5% → 不触发
+        pf.update_market_price(Symbol("510300"), 10.8)
+        rules = RiskRules(daily_loss_limit=0.05)
+        rm = BasicRiskManager(rules)
+        order = rm.check(_long_signal(100), pf, price=10.8)
+        assert order is not None  # 不应触发
+
 
 class TestMaxDrawdown:
     def test_should_stop(self) -> None:

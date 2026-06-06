@@ -13,12 +13,15 @@ import sys
 
 from qs.backtest.types import BacktestConfig, BacktestResult
 from qs.broker.broker import Broker
+from qs.commons.logging import get_logger
 from qs.market.feed import DataFeed
 from qs.market.types import MarketData
 from qs.portfolio.portfolio import Portfolio
 from qs.portfolio.view import PortfolioView
 from qs.risk.base import RiskManager
 from qs.strategy.base import Strategy
+
+_logger = get_logger("qs.backtest.engine")
 
 __all__ = ["BacktestEngine"]
 
@@ -95,7 +98,13 @@ class BacktestEngine:
 
             # 策略决策
             self._strategy._current_bar = bar
-            self._strategy.on_bar(bar)
+            try:
+                self._strategy.on_bar(bar)
+            except Exception:
+                _logger.warning(f"策略异常，跳过 bar {bar.symbol} {bar.timestamp}")
+                _prev_date = bar_date
+                _last_bar = bar
+                continue
 
             # 处理信号
             for signal in self._strategy.drain_signals():
