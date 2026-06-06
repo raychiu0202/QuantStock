@@ -7,10 +7,11 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
 from qs.commons.types import Symbol
@@ -30,6 +31,34 @@ _STRATEGIES = {
     "bollinger_revert": "布林带均值回归",
     "combined": "双策略组合",
     "momentum": "动量策略",
+    "ma_cross": "均线交叉",
+}
+
+# 每个策略的可调参数：{参数名: (中文标签, 默认值, 类型)}
+_STRATEGY_PARAMS: dict[str, dict[str, tuple[str, float | int, str]]] = {
+    "trend_breakout": {
+        "breakout_period": ("突破周期", 20, "int"),
+        "volume_ratio_threshold": ("量比阈值", 1.5, "float"),
+        "trailing_stop_pct": ("移动止盈%", 5.0, "float"),
+    },
+    "bollinger_revert": {
+        "bb_period": ("布林周期", 20, "int"),
+        "rsi_oversold": ("RSI超卖线", 30.0, "float"),
+        "trailing_stop_pct": ("移动止盈%", 5.0, "float"),
+    },
+    "combined": {
+        "tb_breakout_period": ("突破周期", 15, "int"),
+        "br_rsi_oversold": ("RSI超卖线", 30.0, "float"),
+    },
+    "momentum": {
+        "roc_period": ("动量周期", 12, "int"),
+        "roc_threshold": ("动量阈值%", 5.0, "float"),
+        "trailing_stop_pct": ("移动止盈%", 5.0, "float"),
+    },
+    "ma_cross": {
+        "fast_period": ("快线天数", 5, "int"),
+        "slow_period": ("慢线天数", 20, "int"),
+    },
 }
 
 
@@ -44,20 +73,42 @@ def _get_available_symbols() -> list[dict[str, str]]:
     return symbols
 
 
-def _run_backtest(symbol: str, start: str, end: str, strategy_name: str) -> dict[str, Any]:
+def _run_backtest(
+    symbol: str, start: str, end: str, strategy_name: str, params: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """执行单次回测。"""
     from qs.strategy.builtin.bollinger_revert import BollingerRevertStrategy
     from qs.strategy.builtin.combined import CombinedStrategy
+    from qs.strategy.builtin.ma_cross import MACrossStrategy
     from qs.strategy.builtin.momentum import MomentumStrategy
     from qs.strategy.builtin.trend_breakout import TrendBreakoutStrategy
 
+    p = params or {}
+
     strategy_map: dict[str, Callable[[], Strategy]] = {
         "trend_breakout": lambda: TrendBreakoutStrategy(
-            breakout_period=15, volume_ratio_threshold=1.5, stop_period=10
+            breakout_period=p.get("breakout_period", 20),
+            volume_ratio_threshold=p.get("volume_ratio_threshold", 1.5),
+            trailing_stop_pct=p.get("trailing_stop_pct", 0.05),
         ),
-        "bollinger_revert": BollingerRevertStrategy,
-        "combined": CombinedStrategy,
-        "momentum": MomentumStrategy,
+        "bollinger_revert": lambda: BollingerRevertStrategy(
+            bb_period=p.get("bb_period", 20),
+            rsi_oversold=p.get("rsi_oversold", 30.0),
+            trailing_stop_pct=p.get("trailing_stop_pct", 0.05),
+        ),
+        "combined": lambda: CombinedStrategy(
+            tb_breakout_period=p.get("tb_breakout_period", 15),
+            br_rsi_oversold=p.get("br_rsi_oversold", 30.0),
+        ),
+        "momentum": lambda: MomentumStrategy(
+            roc_period=p.get("roc_period", 12),
+            roc_threshold=p.get("roc_threshold", 5.0),
+            trailing_stop_pct=p.get("trailing_stop_pct", 0.05),
+        ),
+        "ma_cross": lambda: MACrossStrategy(
+            fast_period=p.get("fast_period", 5),
+            slow_period=p.get("slow_period", 20),
+        ),
     }
 
     if strategy_name not in strategy_map:
@@ -134,8 +185,9 @@ def _build_form(
     start: str = "2023-01-01",
     end: str = "2025-12-31",
     strategy: str = "bollinger_revert",
+    params: dict[str, Any] | None = None,
 ) -> str:
-    """构建表单 HTML。"""
+    """构建表单 HTML（含策略参数）。"""
     sym_opts = [(s["symbol"], s["symbol"]) for s in symbols]
     sym_select = _build_search_select("symbol", sym_opts, symbol)
 
@@ -144,6 +196,26 @@ def _build_form(
         sel = " selected" if k == strategy else ""
         strat_opts.append(f'<option value="{k}"{sel}>{v}</option>')
 
+    # 策略参数区域（JS 按策略切换显示）
+    p = params or {}
+    param_sections: list[str] = []
+    for strat_key, param_defs in _STRATEGY_PARAMS.items():
+        fields_html = ""
+        for param_name, (label, default, _ptype) in param_defs.items():
+            val = p.get(param_name, default)
+            fields_html += (
+                f"<div><label>{label}</label>"
+                f'<input type="number" name="p_{param_name}" value="{val}" '
+                f'step="{"0.1" if isinstance(default, float) else "1"}"></div>'
+            )
+        param_sections.append(
+            f'<div class="strat-params" id="params-{strat_key}" '
+            f'style="display:{"grid" if strat_key == strategy else "none"}">'
+            f"{fields_html}</div>"
+        )
+
+    param_divs = "\n".join(param_sections)
+
     return f"""
 <div class="card">
 <form action="/backtest" method="get">
@@ -151,11 +223,21 @@ def _build_form(
 <div><label>标的</label>{sym_select}</div>
 <div><label>起始日</label><input name="start" value="{start}" type="date"></div>
 <div><label>结束日</label><input name="end" value="{end}" type="date"></div>
-<div><label>策略</label><select name="strategy">{"".join(strat_opts)}</select></div>
+<div><label>策略</label><select name="strategy" id="strat-select"
+  onchange="showParams(this.value)">{"".join(strat_opts)}</select></div>
 </div>
-<button type="submit">运行回测</button>
+<div id="params-area" style="margin-top:0.8rem">{param_divs}</div>
+<button type="submit" style="margin-top:0.8rem">运行回测</button>
 </form>
-</div>"""
+</div>
+<style>.strat-params {{ display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.8rem; }}</style>
+<script>
+function showParams(s) {{
+  document.querySelectorAll('.strat-params').forEach(function(el) {{
+    el.style.display = el.id === 'params-' + s ? 'grid' : 'none';
+  }});
+}}
+</script>"""
 
 
 def _build_chart_js(equity_data: list[dict]) -> str:
@@ -216,26 +298,41 @@ async def api_symbols():
     return _get_available_symbols()
 
 
+def _extract_params(strategy_name: str, qp: dict[str, str]) -> dict[str, Any]:
+    """从查询参数中提取策略参数（p_ 前缀）。"""
+    param_defs = _STRATEGY_PARAMS.get(strategy_name, {})
+    result: dict[str, Any] = {}
+    for param_name, (_label, _default, ptype) in param_defs.items():
+        raw = qp.get(f"p_{param_name}")
+        if raw is not None:
+            with contextlib.suppress(ValueError, TypeError):
+                result[param_name] = int(raw) if ptype == "int" else float(raw)
+    return result
+
+
 @router.get("/api/backtest")
-async def api_backtest(
-    symbol: str = Query(...),
-    start: str = Query("2023-01-01"),
-    end: str = Query("2025-12-31"),
-    strategy: str = Query("bollinger_revert"),
-):
+async def api_backtest(request: Request):
     """执行回测并返回 JSON。"""
-    return _run_backtest(symbol, start, end, strategy)
+    qp = dict(request.query_params)
+    symbol = qp.get("symbol", "")
+    start = qp.get("start", "2023-01-01")
+    end = qp.get("end", "2025-12-31")
+    strategy = qp.get("strategy", "bollinger_revert")
+    params = _extract_params(strategy, qp)
+    return _run_backtest(symbol, start, end, strategy, params)
 
 
 @router.get("/backtest", response_class=HTMLResponse)
-async def backtest_page(
-    symbol: str = Query(...),
-    start: str = Query("2023-01-01"),
-    end: str = Query("2025-12-31"),
-    strategy: str = Query("bollinger_revert"),
-):
+async def backtest_page(request: Request):
     """回测结果页面。"""
-    result = _run_backtest(symbol, start, end, strategy)
+    qp = dict(request.query_params)
+    symbol = qp.get("symbol", "")
+    start = qp.get("start", "2023-01-01")
+    end = qp.get("end", "2025-12-31")
+    strategy = qp.get("strategy", "bollinger_revert")
+    params = _extract_params(strategy, qp)
+
+    result = _run_backtest(symbol, start, end, strategy, params)
     symbols = _get_available_symbols()
 
     if "error" in result:
@@ -244,7 +341,7 @@ async def backtest_page(
 <a href="/">返回</a></body></html>"""
 
     m = result["metrics"]
-    form = _build_form(symbols, symbol, start, end, strategy)
+    form = _build_form(symbols, symbol, start, end, strategy, params)
 
     grade_colors = {"A": "#22c55e", "B": "#eab308", "C": "#f97316", "D": "#ef4444"}
     gc = grade_colors.get(m["grade"], "#888")

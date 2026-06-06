@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from qs.market.market_regime import MarketRegime
 from qs.market.types import MarketData
 from qs.strategy.base import Strategy
 from qs.strategy.indicators.atr import ATR
@@ -92,6 +93,10 @@ class MomentumStrategy(Strategy):
             self._highest_since_entry = max(self._highest_since_entry, bar.high)
 
         # 交易逻辑
+        # 熊市不追高
+        if self.regime == MarketRegime.BEARISH and not self._in_position:
+            return
+
         if not self._in_position:
             self._check_buy(bar)
         else:

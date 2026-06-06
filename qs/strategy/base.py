@@ -12,6 +12,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 
 from qs.commons.signal import Signal
+from qs.market.market_regime import MarketRegime, RegimeOverlay
 from qs.market.types import MarketData
 from qs.portfolio.view import PortfolioView
 
@@ -41,6 +42,14 @@ class Strategy(ABC):
         self._signals: list[Signal] = []
         self._current_bar: MarketData | None = None
         self._portfolio_view: PortfolioView | None = None
+        self._regime_overlay: RegimeOverlay | None = None
+
+    @property
+    def regime(self) -> MarketRegime:
+        """当前市场状态（需要注入 RegimeOverlay 才生效）。"""
+        if self._regime_overlay and self._current_bar:
+            return self._regime_overlay.regime_at(str(self._current_bar.timestamp)[:10])
+        return MarketRegime.RANGING
 
     @abstractmethod
     def on_bar(self, bar: MarketData) -> None:

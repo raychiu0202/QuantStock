@@ -13,6 +13,7 @@ import click
 from qs.execution.cli.backtest_cmd import register_backtest_commands
 from qs.execution.cli.download_cmd import register_download_commands
 from qs.execution.cli.factor_cmd import factor
+from qs.execution.cli.market_cmd import register_market_commands
 from qs.execution.cli.ml_cmd import ml
 from qs.execution.cli.portfolio_cmd import register_portfolio_commands
 from qs.execution.cli.trading_cmd import register_trading_commands
@@ -33,3 +34,4 @@ register_download_commands(cli)
 register_backtest_commands(cli)
 register_portfolio_commands(cli)
 register_trading_commands(cli)
+register_market_commands(cli)

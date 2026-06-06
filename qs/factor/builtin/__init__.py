@@ -1,5 +1,13 @@
 """内置因子注册表。"""
 
+from qs.factor.builtin.advanced_technical import (
+    ADxFactor,
+    CCIFactor,
+    KDJIchimokuFactor,
+    MACDHistogramFactor,
+    OBVFactor,
+    WilliamsSFactor,
+)
 from qs.factor.builtin.fundamental_proxy import LiquidityFactor, PriceLevelFactor
 from qs.factor.builtin.momentum import MomentumFactor
 from qs.factor.builtin.reversal import ReversalFactor
@@ -13,11 +21,16 @@ from qs.factor.builtin.volume_price import (
 
 __all__ = [
     "BUILTIN_FACTORS",
+    "ADxFactor",
     "ATRRatioFactor",
     "BollingerPositionFactor",
+    "CCIFactor",
     "HistVolatilityFactor",
+    "KDJIchimokuFactor",
     "LiquidityFactor",
+    "MACDHistogramFactor",
     "MomentumFactor",
+    "OBVFactor",
     "PriceLevelFactor",
     "ROCFactor",
     "RSIFactor",
@@ -25,9 +38,10 @@ __all__ = [
     "TurnoverProxyFactor",
     "VolumePriceDivergenceFactor",
     "VolumeRatioFactor",
+    "WilliamsSFactor",
 ]
 
-# 14 个预定义因子实例
+# 20 个预定义因子实例
 BUILTIN_FACTORS = [
     # 动量 (3)
     MomentumFactor(period=20),  # momentum_20d (1M)
@@ -49,4 +63,11 @@ BUILTIN_FACTORS = [
     # 基本面代理 (2)
     LiquidityFactor(period=20),  # liquidity_20d
     PriceLevelFactor(period=120),  # price_level_120d
+    # 高级技术 (6)
+    KDJIchimokuFactor(),  # kdj_j_9d
+    ADxFactor(),  # adx_14d
+    MACDHistogramFactor(),  # macd_hist_12_26
+    OBVFactor(),  # obv_change_20d
+    CCIFactor(),  # cci_14d
+    WilliamsSFactor(),  # williams_r_14d
 ]

@@ -60,9 +60,6 @@ def get_logger(name: str, *, log_dir: Path | None = None):
     """
     target_dir = log_dir if log_dir is not None else _DEFAULT_LOG_DIR
 
-    # 确保日志目录存在
-    target_dir.mkdir(parents=True, exist_ok=True)
-
     # 创建独立子 logger（bind 返回带 extra 的代理，不污染全局）
     new_logger = logger.bind(name=name)
 
@@ -76,15 +73,22 @@ def get_logger(name: str, *, log_dir: Path | None = None):
     )
 
     # 添加文件 sink（DEBUG+，按日轮转，保留 30 天）
-    log_file = target_dir / f"{name}.log"
-    new_logger.add(
-        str(log_file),
-        level="DEBUG",
-        format=_FILE_FORMAT,
-        rotation="00:00",
-        retention="30 days",
-        encoding="utf-8",
-        filter=lambda record: record["extra"].get("name") == name,
-    )
+    # 日志目录不可写时 fallback 到仅 stderr 输出
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        log_file = target_dir / f"{name}.log"
+        # 测试写入权限
+        log_file.open("a").close()
+        new_logger.add(
+            str(log_file),
+            level="DEBUG",
+            format=_FILE_FORMAT,
+            rotation="00:00",
+            retention="30 days",
+            encoding="utf-8",
+            filter=lambda record: record["extra"].get("name") == name,
+        )
+    except OSError:
+        pass  # 日志目录不可写，仅使用 stderr
 
     return new_logger

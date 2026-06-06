@@ -1,4 +1,4 @@
-"""CLI 子命令 — 回测（单股 / 批量 / Walk-forward）。
+"""CLI 子命令 — 回测（单股 / 批量 / Walk-forward / 参数优化）。
 
 依赖约束（architecture §5）：
     execution 可依赖所有模块。
@@ -197,3 +197,30 @@ def register_backtest_commands(cli: click.Group) -> None:
         click.echo(f"正收益窗口占比: {summary['positive_rate']:.1f}%")
         click.echo(f"训练-测试一致性: {summary['train_test_consistency']:.1f}%")
         click.echo(f"评级分布: {summary['grades']}")
+
+    @cli.command("tune")
+    @click.option("--strategy", required=True, help="策略名称")
+    @click.option("--symbol", required=True, help="标的代码")
+    @click.option("--trials", default=50, type=int, help="搜索次数（默认 50）")
+    @click.option("--start", default="2023-01-01", help="起始日期")
+    @click.option("--end", default="2025-12-31", help="结束日期")
+    def tune_strategy(strategy: str, symbol: str, trials: int, start: str, end: str) -> None:
+        """参数自动优化：用 Optuna 搜索策略最优参数。"""
+        from qs.execution.param_tuner import ParamTuner
+
+        click.echo(f"正在优化 {strategy} 参数（{trials} 次搜索）...")
+
+        tuner = ParamTuner(strategy, symbol, start, end)
+        result = tuner.tune(n_trials=trials)
+
+        click.echo("")
+        click.echo("  优化完成！")
+        click.echo(f"  最优夏普比率: {result.best_sharpe:.2f}")
+        click.echo(f"  最优总收益率: {result.best_return:+.2f}%")
+        click.echo("")
+        click.echo("  最优参数:")
+        for k, v in result.best_params.items():
+            click.echo(f"    {k}: {v}")
+        click.echo("")
+        click.echo("  复制以下命令使用最优参数:")
+        click.echo(f"    qs run-backtest --strategy {strategy} --symbol {symbol}")

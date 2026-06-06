@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from qs.market.market_regime import MarketRegime
 from qs.market.types import MarketData
 from qs.strategy.base import Strategy
 from qs.strategy.indicators.atr import ATR
@@ -140,6 +141,10 @@ class TrendBreakoutStrategy(Strategy):
             self._highest_since_entry = max(self._highest_since_entry, bar.high)
 
         # ── 4. 交易逻辑（用前一期的高低价判断）──
+        # 熊市不买入
+        if self.regime == MarketRegime.BEARISH and not self._in_position:
+            return
+
         if not self._in_position:
             self._check_buy(bar, prev_breakout_highest)
         else:

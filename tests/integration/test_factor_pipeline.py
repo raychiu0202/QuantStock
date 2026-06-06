@@ -44,7 +44,7 @@ class TestFactorPipeline:
         engine = FactorEngine(BUILTIN_FACTORS)
         result_df = engine.compute(ohlcv_df)
         assert len(result_df) == len(ohlcv_df)
-        assert len(engine.factor_names) == 14
+        assert len(engine.factor_names) == 20
 
         # 2. 存储
         store = FactorStore(base_dir=tmp_path)
@@ -77,7 +77,7 @@ class TestFactorPipeline:
         for col in factor_cols:
             ic = ic_analyzer.analyze(loaded[col], loaded["close"])
             ic_results.append(ic)
-        assert len(ic_results) == 14
+        assert len(ic_results) == 20
 
         # 5. 相关性分析
         fc = FactorCorrelation(threshold=0.7)
