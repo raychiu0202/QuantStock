@@ -152,6 +152,7 @@ check_untyped_defs = true
 testpaths = ["tests"]
 addopts = "-v --tb=short"
 filterwarnings = ["error", "ignore::UserWarning"]
+import_mode = "importlib"
 
 [tool.coverage.run]
 source = ["qs"]
@@ -282,6 +283,16 @@ forbidden_modules = [
 # web → 顶层 UI，仅禁止直接 import broker/risk/backtest
 # （通过 execution 间接使用是正常的，但 import-linter 追踪传递依赖，故不加此合约）
 # web 合约在 Phase 3 完善 UI 架构后再添加。
+
+# signal → 实战信号服务，不依赖 backtest/broker/execution/reporting/web/simulation
+[[tool.importlinter.contracts]]
+name = "signal: 不依赖 backtest/broker/execution/reporting/web/simulation"
+type = "forbidden"
+source_modules = ["qs.signal"]
+forbidden_modules = [
+    "qs.backtest", "qs.broker", "qs.execution",
+    "qs.reporting", "qs.web", "qs.simulation",
+]
 
 [dependency-groups]
 dev = [

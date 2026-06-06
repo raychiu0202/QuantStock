@@ -16,6 +16,7 @@ from qs.execution.cli.factor_cmd import factor
 from qs.execution.cli.market_cmd import register_market_commands
 from qs.execution.cli.ml_cmd import ml
 from qs.execution.cli.portfolio_cmd import register_portfolio_commands
+from qs.execution.cli.signal_cmd import register_signal_commands
 from qs.execution.cli.trading_cmd import register_trading_commands
 
 __all__ = ["cli"]
@@ -35,3 +36,4 @@ register_backtest_commands(cli)
 register_portfolio_commands(cli)
 register_trading_commands(cli)
 register_market_commands(cli)
+register_signal_commands(cli)
