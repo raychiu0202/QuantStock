@@ -27,6 +27,7 @@ from qs.web.live_pages import router as _live_router
 from qs.web.ml_pages import router as _ml_router
 from qs.web.nav import _SEARCH_SELECT_JS, _SHARED_CSS, _build_nav
 from qs.web.rotation_pages import router as _rotation_router
+from qs.web.signal_pages import router as _signal_router
 
 
 @asynccontextmanager
@@ -45,6 +46,7 @@ app.include_router(_ml_router)
 app.include_router(_rotation_router)
 app.include_router(_live_router)
 app.include_router(_data_router)
+app.include_router(_signal_router)
 
 
 @app.get("/", response_class=HTMLResponse)

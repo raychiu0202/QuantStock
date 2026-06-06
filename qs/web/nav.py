@@ -16,6 +16,7 @@ _NAV_ITEMS = [
     ("/factor", "因子"),
     ("/ml", "ML选股"),
     ("/rotation", "轮动回测"),
+    ("/signal", "信号"),
     ("/live", "行情"),
     ("/data", "数据管理"),
 ]
@@ -197,6 +198,28 @@ a:hover { color:#1d4ed8; text-decoration:underline; }
   font-size:0.85rem; padding:0.2rem 0.5rem; border-radius:4px;
   box-shadow:none; }
 .btn-del:hover { color:#dc2626; background:#fef2f2; }
+/* 信号页面专用 */
+.regime-card { display:flex; align-items:center; gap:1rem; padding:1.25rem 1.5rem; }
+.regime-icon { width:48px; height:48px; border-radius:12px; display:flex;
+  align-items:center; justify-content:center; font-size:1.5rem; color:#fff; }
+.regime-bullish .regime-icon { background:#16a34a; }
+.regime-bearish .regime-icon { background:#dc2626; }
+.regime-ranging .regime-icon { background:#64748b; }
+.regime-info h2 { margin:0 0 0.15rem; font-size:1.1rem; }
+.status-badge { display:inline-flex; align-items:center; gap:0.25rem;
+  padding:0.15rem 0.55rem; border-radius:20px; font-size:0.78rem; font-weight:500; }
+.status-safe { background:#f0fdf4; color:#16a34a; }
+.status-warning { background:#fffbeb; color:#d97706; }
+.status-danger { background:#fef2f2; color:#dc2626; }
+.score-bar { height:6px; background:#e5e7eb; border-radius:3px; overflow:hidden;
+  min-width:60px; }
+.score-fill { height:100%; border-radius:3px;
+  background:linear-gradient(90deg,#3b82f6,#1d4ed8); }
+.section-header { display:flex; align-items:center; gap:0.5rem;
+  margin-bottom:0.75rem; }
+.section-header .icon { font-size:1.1rem; }
+.empty-state { text-align:center; padding:2.5rem 1rem; color:#94a3b8; }
+.empty-state p { margin-top:0.5rem; font-size:0.88rem; }
 """
 
 _SEARCH_SELECT_JS = """
