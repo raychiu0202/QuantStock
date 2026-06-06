@@ -57,6 +57,7 @@ class SignalService:
         self._portfolio_mgr = PortfolioManager(portfolio_dir)
         self._signal_dir = signal_dir or _DEFAULT_SIGNAL_DIR
         self._config = self._load_config()
+        self._data_date: str = ""  # 最新数据日期
 
     @property
     def config(self) -> SignalConfig:
@@ -329,6 +330,9 @@ class SignalService:
             df = store.load(data_path)
             if df.empty:
                 return None
+            # 记录最新数据日期
+            if "date" in df.columns:
+                self._data_date = str(df["date"].iloc[-1])
             return float(df["close"].iloc[-1])
         except Exception:
             return None
@@ -362,6 +366,7 @@ class SignalService:
 
         data = {
             "date": report.date,
+            "data_date": self._data_date,
             "market_regime": report.market_regime,
             "suggested_position_pct": report.suggested_position_pct,
             "buy_signals": [

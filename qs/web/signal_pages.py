@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from qs.signal.portfolio import PortfolioManager
 from qs.signal.service import SignalService
 from qs.signal.types import Holding
+from qs.web.data_pages import _get_stock_names_batch
 from qs.web.nav import (
     _PAGE_FOOTER,
     _SEARCH_SELECT_JS,
@@ -91,7 +92,7 @@ def _render_regime_card(data: dict[str, object] | None) -> str:
 </div>"""
 
 
-def _render_buy_table(signals: list[dict[str, object]]) -> str:
+def _render_buy_table(signals: list[dict[str, object]], name_map: dict[str, str]) -> str:
     """渲染买入信号表格。"""
     if not signals:
         return '<div class="empty-state"><p>暂无买入信号</p></div>'
@@ -99,9 +100,12 @@ def _render_buy_table(signals: list[dict[str, object]]) -> str:
     for s in signals:
         score = _f(s, "score")
         pct = min(max(score, 0), 1.0) * 100
+        sym = str(s.get("symbol", ""))
+        name = name_map.get(sym, "")
+        name_cell = f"{name}<br><span class='text-muted'>{sym}</span>" if name else sym
         rows += f"""<tr>
   <td>{s.get("rank", "-")}</td>
-  <td><a href="/?symbol={s["symbol"]}">{s["symbol"]}</a></td>
+  <td><a href="/?symbol={sym}">{name_cell}</a></td>
   <td>{s.get("suggested_price", 0):.2f}</td>
   <td>{s.get("stop_loss_price", 0):.2f}</td>
   <td><div class="score-bar"><div class="score-fill" style="width:{pct:.0f}%"></div></div></td>
@@ -115,7 +119,7 @@ def _render_buy_table(signals: list[dict[str, object]]) -> str:
 </tr></thead><tbody>{rows}</tbody></table>"""
 
 
-def _render_sell_table(signals: list[dict[str, object]]) -> str:
+def _render_sell_table(signals: list[dict[str, object]], name_map: dict[str, str]) -> str:
     """渲染卖出信号表格。"""
     if not signals:
         return '<div class="empty-state"><p>暂无卖出信号</p></div>'
@@ -123,8 +127,11 @@ def _render_sell_table(signals: list[dict[str, object]]) -> str:
     for s in signals:
         pnl = _f(s, "pnl_pct")
         cls = "positive" if pnl >= 0 else "negative"
+        sym = str(s.get("symbol", ""))
+        name = name_map.get(sym, "")
+        name_cell = f"{name}<br><span class='text-muted'>{sym}</span>" if name else sym
         rows += f"""<tr>
-  <td>{s["symbol"]}</td>
+  <td>{name_cell}</td>
   <td>{_f(s, "current_price"):.2f}</td>
   <td>{_f(s, "entry_price"):.2f}</td>
   <td class="{cls}">{pnl:+.1%}</td>
@@ -135,7 +142,7 @@ def _render_sell_table(signals: list[dict[str, object]]) -> str:
 </tr></thead><tbody>{rows}</tbody></table>"""
 
 
-def _render_holdings_table(statuses: list[dict[str, object]]) -> str:
+def _render_holdings_table(statuses: list[dict[str, object]], name_map: dict[str, str]) -> str:
     """渲染持仓监控表格。"""
     if not statuses:
         return '<div class="empty-state"><p>暂无持仓</p></div>'
@@ -146,8 +153,11 @@ def _render_holdings_table(statuses: list[dict[str, object]]) -> str:
         status = str(h.get("status", "safe"))
         badge_cls = f"status-{status}"
         badge_text = _STATUS_BADGE.get(status, status)
+        sym = str(h.get("symbol", ""))
+        name = name_map.get(sym, "")
+        name_cell = f"{name}<br><span class='text-muted'>{sym}</span>" if name else sym
         rows += f"""<tr>
-  <td>{h["symbol"]}</td>
+  <td>{name_cell}</td>
   <td>{_f(h, "entry_price"):.2f}</td>
   <td>{_f(h, "current_price"):.2f}</td>
   <td class="{cls}">{pnl:+.1%}</td>
@@ -160,7 +170,7 @@ def _render_holdings_table(statuses: list[dict[str, object]]) -> str:
 </tr></thead><tbody>{rows}</tbody></table>"""
 
 
-def _render_portfolio_section(holdings: list[Holding]) -> str:
+def _render_portfolio_section(holdings: list[Holding], name_map: dict[str, str]) -> str:
     """渲染持仓管理区域（添加表单 + 持仓列表）。"""
     today_str = date.today().isoformat()
     rows = ""
@@ -169,8 +179,10 @@ def _render_portfolio_section(holdings: list[Holding]) -> str:
         price = getattr(h, "entry_price", 0)
         qty = getattr(h, "quantity", 0)
         d = getattr(h, "entry_date", "")
+        name = name_map.get(sym, "")
+        name_cell = f"{name}<br><span class='text-muted'>{sym}</span>" if name else sym
         rows += f"""<tr>
-  <td>{sym}</td><td>{price:.2f}</td><td>{qty}</td><td>{d}</td>
+  <td>{name_cell}</td><td>{price:.2f}</td><td>{qty}</td><td>{d}</td>
   <td><button class="btn-del" onclick="removeHolding('{sym}')">删除</button></td>
 </tr>"""
 
@@ -232,10 +244,31 @@ def _build_signal_page(
     buys: list[dict[str, object]] = []
     sells: list[dict[str, object]] = []
     holdings_status: list[dict[str, object]] = []
+    data_date = ""
     if signal_data:
         buys = signal_data.get("buy_signals", []) or []  # type: ignore[assignment]
         sells = signal_data.get("sell_signals", []) or []  # type: ignore[assignment]
         holdings_status = signal_data.get("holdings_status", []) or []  # type: ignore[assignment]
+        data_date = str(signal_data.get("data_date", ""))
+
+    # 收集所有代码，批量获取中文名
+    all_codes: list[str] = []
+    for s in buys:
+        all_codes.append(str(s.get("symbol", "")))
+    for s in sells:
+        all_codes.append(str(s.get("symbol", "")))
+    for h in holdings_status:
+        all_codes.append(str(h.get("symbol", "")))
+    for hh in holdings:
+        all_codes.append(getattr(hh, "symbol", ""))
+    name_map = _get_stock_names_batch(all_codes)
+
+    # 数据日期提示
+    date_hint = ""
+    if data_date:
+        date_hint = (
+            f'<div class="text-muted" style="margin-bottom:0.5rem">价格数据截至: {data_date}</div>'
+        )
 
     content = f"""{_page_wrap_start("实战信号")}
 {regime_card}
@@ -244,24 +277,25 @@ def _build_signal_page(
   <h1>实战信号</h1>
   <button id="run-btn" onclick="runSignal()">运行信号分析</button>
 </div>
+{date_hint}
 <div id="run-status"></div>
 
 <div class="card">
   <div class="section-header"><span class="icon">📈</span><h3>买入信号</h3></div>
-  {_render_buy_table(buys)}
+  {_render_buy_table(buys, name_map)}
 </div>
 
 <div class="card">
   <div class="section-header"><span class="icon">📉</span><h3>卖出信号</h3></div>
-  {_render_sell_table(sells)}
+  {_render_sell_table(sells, name_map)}
 </div>
 
 <div class="card">
   <div class="section-header"><span class="icon">📊</span><h3>持仓监控</h3></div>
-  {_render_holdings_table(holdings_status)}
+  {_render_holdings_table(holdings_status, name_map)}
 </div>
 
-{_render_portfolio_section(holdings)}
+{_render_portfolio_section(holdings, name_map)}
 
 <div class="card">
   <div class="section-header"><span class="icon">📅</span><h3>历史信号</h3></div>
