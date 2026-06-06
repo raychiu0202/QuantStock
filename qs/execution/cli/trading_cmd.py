@@ -11,24 +11,12 @@ import click
 
 def _get_strategy_instance(name: str):
     """获取策略实例。"""
-    if name == "ma_cross":
-        from qs.strategy.builtin.ma_cross import MACrossStrategy
+    from qs.strategy.registry import get_strategy_class
 
-        return MACrossStrategy()
-    elif name == "trend_breakout":
-        from qs.strategy.builtin.trend_breakout import TrendBreakoutStrategy
-
-        return TrendBreakoutStrategy()
-    elif name == "bollinger_revert":
-        from qs.strategy.builtin.bollinger_revert import BollingerRevertStrategy
-
-        return BollingerRevertStrategy()
-    elif name == "combined":
-        from qs.strategy.builtin.combined import CombinedStrategy
-
-        return CombinedStrategy()
-    else:
-        raise click.BadParameter(f"未知策略: {name}", param_hint="--strategy")
+    try:
+        return get_strategy_class(name)()
+    except KeyError:
+        raise click.BadParameter(f"未知策略: {name}", param_hint="--strategy") from None
 
 
 def register_trading_commands(cli: click.Group) -> None:

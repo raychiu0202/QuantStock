@@ -2,6 +2,7 @@
 
 硬约束（H*）：违反说明系统有 bug。
 健康诊断（S*）：帮助用户判断策略是否有效。
+策略价值（V*）：判断策略是否值得实盘使用。
 
 依赖约束（architecture §5）：
     backtest 可依赖所有领域模块，不可依赖 execution / reporting。
@@ -30,7 +31,11 @@ class BacktestWarning:
         return f"[{tag}] {self.code}: {self.message} — {self.detail}"
 
 
-def validate_backtest(result: BacktestResult) -> tuple[BacktestWarning, ...]:
+def validate_backtest(
+    result: BacktestResult,
+    *,
+    benchmark_return: float | None = None,
+) -> tuple[BacktestWarning, ...]:
     """对回测结果执行全部评估检查。"""
     warnings: list[BacktestWarning] = []
     pf = result.portfolio
@@ -257,6 +262,65 @@ def validate_backtest(result: BacktestResult) -> tuple[BacktestWarning, ...]:
                     f"单笔最大亏损 {abs(max_loss):.0f} 元"
                     f"（占本金 {abs(max_loss) / initial * 100:.1f}%）",
                     "单笔亏损超过本金 5%，风险偏高，建议加止损",
+                    is_hard=False,
+                )
+            )
+
+    # ── 策略价值评估 ──
+
+    # 计算年化收益和最大回撤（供 V 系列使用）
+    max_dd_pct: float = 0.0
+    if trading_days > 20 and initial > 0:
+        ann_return = ((final / initial) ** (244 / trading_days) - 1) * 100
+        if curve:
+            import numpy as np
+
+            equities = [s.total_equity for s in curve]
+            peaks = np.maximum.accumulate(equities)
+            max_dd_pct = float(max((peaks - np.array(equities)) / peaks)) * 100
+
+    # V1: 基准对比 — 策略跑赢买入持有了吗？
+    if benchmark_return is not None and total_return_pct is not None:
+        alpha = total_return_pct - benchmark_return * 100
+        if alpha < -5.0:
+            warnings.append(
+                BacktestWarning(
+                    "V1",
+                    f"跑输买入持有 {abs(alpha):.1f}%"
+                    f"（策略 {total_return_pct:+.1f}% vs 基准 {benchmark_return * 100:+.1f}%）",
+                    "策略收益不如直接买入持有，除非策略提供了更好的风控（更低回撤）",
+                    is_hard=False,
+                )
+            )
+        elif alpha > 10.0:
+            # 跑赢太多也要警惕——可能过拟合
+            pass  # 正面的不做警告
+
+    # V2: Calmar 比率 — 年化收益/最大回撤
+    if max_dd_pct > 1.0 and ann_return != 0.0:
+        calmar = ann_return / max_dd_pct
+        if calmar < 0.3 and ann_return > 0:
+            warnings.append(
+                BacktestWarning(
+                    "V2",
+                    f"Calmar 比率 {calmar:.2f}（年化 {ann_return:+.1f}% / 回撤 {max_dd_pct:.1f}%）",
+                    "每承受 1% 回撤只换来不到 0.3% 年化收益，风险收益效率低",
+                    is_hard=False,
+                )
+            )
+
+    # V3: 交易成本敏感度 — 佣金翻倍后还赚钱吗？
+    if total_return_pct > 0 and total_commission > 0 and initial > 0:
+        # 模拟佣金翻倍
+        extra_commission = total_commission  # 翻倍 = 再加一份
+        adjusted_pnl = total_pnl - extra_commission
+        if adjusted_pnl < 0:
+            warnings.append(
+                BacktestWarning(
+                    "V3",
+                    f"佣金翻倍后策略亏损"
+                    f"（原始利润 {total_pnl:.0f} 元，翻倍佣金 {total_commission * 2:.0f} 元）",
+                    "策略利润太薄，交易成本稍有上升就会亏损，实战中滑点更大时更危险",
                     is_hard=False,
                 )
             )

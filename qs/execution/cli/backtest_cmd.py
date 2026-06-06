@@ -13,26 +13,14 @@ import click
 from qs.commons.types import Symbol
 
 
-def _get_strategy_instance(name: str):
+def _get_strategy_class(name: str):
     """根据名称获取策略类。"""
-    if name == "ma_cross":
-        from qs.strategy.builtin.ma_cross import MACrossStrategy
+    from qs.strategy.registry import get_strategy_class
 
-        return MACrossStrategy
-    elif name == "trend_breakout":
-        from qs.strategy.builtin.trend_breakout import TrendBreakoutStrategy
-
-        return TrendBreakoutStrategy
-    elif name == "bollinger_revert":
-        from qs.strategy.builtin.bollinger_revert import BollingerRevertStrategy
-
-        return BollingerRevertStrategy
-    elif name == "combined":
-        from qs.strategy.builtin.combined import CombinedStrategy
-
-        return CombinedStrategy
-    else:
-        raise click.BadParameter(f"未知策略: {name}", param_hint="--strategy")
+    try:
+        return get_strategy_class(name)
+    except KeyError:
+        raise click.BadParameter(f"未知策略: {name}", param_hint="--strategy") from None
 
 
 def register_backtest_commands(cli: click.Group) -> None:
@@ -72,7 +60,7 @@ def register_backtest_commands(cli: click.Group) -> None:
 
             runner = runner.strategy(MACrossStrategy(fast, slow))
         else:
-            strategy_cls = _get_strategy_instance(strategy_name)
+            strategy_cls = _get_strategy_class(strategy_name)
             runner = runner.strategy(strategy_cls())
 
         # 加载数据
@@ -134,7 +122,7 @@ def register_backtest_commands(cli: click.Group) -> None:
         from qs.execution.batch_runner import BatchRunner
         from qs.storage.paths import StoragePath
 
-        strategy_cls = _get_strategy_instance(strategy_name)
+        strategy_cls = _get_strategy_class(strategy_name)
         strategy = strategy_cls()
 
         runner = BatchRunner(start, end, strategy).cash(cash)
@@ -185,7 +173,7 @@ def register_backtest_commands(cli: click.Group) -> None:
         """Walk-forward 滚动窗口验证。"""
         from qs.execution.walk_forward import WalkForwardValidator
 
-        strategy_cls = _get_strategy_instance(strategy_name)
+        strategy_cls = _get_strategy_class(strategy_name)
 
         click.echo(f"Walk-forward 验证: {symbol}, {start} ~ {end}")
         click.echo(f"  训练={train_months}月, 测试={test_months}月\n")
