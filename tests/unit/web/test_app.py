@@ -113,7 +113,7 @@ class TestEndpoints:
         """GET / 返回 HTML 主页。"""
         response = client.get("/")
         assert response.status_code == 200
-        assert "qs" in response.text
+        assert "QuantStock" in response.text
 
     @patch("qs.web.backtest_pages._get_available_symbols", return_value=[])
     def test_api_symbols(self, mock_symbols: MagicMock, client: TestClient) -> None:

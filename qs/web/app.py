@@ -57,35 +57,34 @@ async def index():
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>qs — A股量化回测系统</title>
+<title>QuantStock — A股量化交易系统</title>
 <style>{_SHARED_CSS}</style></head><body>
 {_build_nav("/")}
+<div class="page-wrap">
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.25rem">
+  <h1 style="margin-bottom:0">单股回测</h1>
+  <div class="text-muted">共 {len(symbols)} 只标的可用</div>
+</div>
 {form}
-<div class="card" style="color:#888;text-align:center;">
-共 {len(symbols)} 只标的数据可用
+<div class="card">
+  <div class="section-header"><span class="icon">📖</span><h3>功能导航</h3></div>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.75rem">
+    <a href="/signal" class="nav-feature"><b>信号</b><span>每日操作建议</span></a>
+    <a href="/compare" class="nav-feature"><b>对比</b><span>多策略PK</span></a>
+    <a href="/factor" class="nav-feature"><b>因子</b><span>指标分析</span></a>
+    <a href="/ml" class="nav-feature"><b>ML选股</b><span>机器学习打分</span></a>
+    <a href="/rotation" class="nav-feature"><b>轮动</b><span>Top-N持仓</span></a>
+    <a href="/data" class="nav-feature"><b>数据</b><span>下载/计算</span></a>
+  </div>
 </div>
 <div class="page-help">
-<h4>这个系统解决什么问题</h4>
-<p>帮你回答一个问题：<b>如果我按某个规则买卖股票，过去几年能赚多少钱？</b>
-系统用历史数据模拟交易，告诉你策略是否有效，而不是靠感觉炒股。</p>
-<h4>各页面功能</h4>
-<ul>
-<li><b>首页（本页）</b>：单股回测 — 选一只股票和一个策略，看过去几年的模拟收益</li>
-<li><b>对比</b>：同一只股票上跑多个策略，看哪个最好</li>
-<li><b>因子</b>：分析哪些指标（如涨跌幅、成交量）对预测股价有用</li>
-<li><b>ML选股</b>：用机器学习给单只股票打分（进阶研究）</li>
-<li><b>轮动回测</b>：从几百只股票中自动选出 Top-10 轮动持仓（核心功能）</li>
-<li><b>行情</b>：查看股票最新报价</li>
-<li><b>数据管理</b>：下载数据、计算因子的入口，所有功能的前提</li>
-</ul>
 <h4>推荐流程</h4>
 <ol>
-<li>数据管理 → 下载单股数据 → 计算因子</li>
-<li>首页 → 回测（看策略表现）</li>
-<li>因子 → 分析（看哪些指标有用）</li>
-<li>数据管理 → 批量下载沪深300</li>
-<li>轮动回测 → 训练模型 → 运行回测（最终目标）</li>
+<li>数据管理 → 下载数据 → 计算因子</li>
+<li>首页 → 单股回测（看策略表现）</li>
+<li>信号 → 每日操作建议（核心功能）</li>
 </ol>
+</div>
 </div>
 {_SEARCH_SELECT_JS}
 </body></html>"""

@@ -91,6 +91,7 @@ async def live_page(
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>实时行情</title>
 <style>{_SHARED_CSS}</style></head><body>
 {_build_nav("/live")}
@@ -204,6 +205,7 @@ async def simulation_page(
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>模拟盘信号</title>
 <style>{_SHARED_CSS}</style>
 <script>

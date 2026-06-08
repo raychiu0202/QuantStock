@@ -150,6 +150,7 @@ async def compare_page(
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{symbol} — 策略对比</title>
 <style>{_SHARED_CSS}</style></head><body>
 {_build_nav("/compare")}

@@ -220,6 +220,16 @@ a:hover { color:#1d4ed8; text-decoration:underline; }
 .section-header .icon { font-size:1.1rem; }
 .empty-state { text-align:center; padding:2.5rem 1rem; color:#94a3b8; }
 .empty-state p { margin-top:0.5rem; font-size:0.88rem; }
+/* 首页功能导航卡片 */
+.nav-feature { display:flex; flex-direction:column; align-items:center;
+  padding:0.8rem 0.5rem; border:1px solid #e2e8f0; border-radius:8px;
+  text-decoration:none; transition:all 0.15s; gap:0.25rem; }
+.nav-feature:hover { border-color:#93c5fd; background:#eff6ff;
+  text-decoration:none; }
+.nav-feature b { color:#1e293b; font-size:0.92rem; }
+.nav-feature span { color:#64748b; font-size:0.78rem; }
+/* 策略参数网格 */
+.strat-params { display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:0.6rem; }
 """
 
 _SEARCH_SELECT_JS = """

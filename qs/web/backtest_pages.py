@@ -389,6 +389,7 @@ async def backtest_page(request: Request):
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{symbol} — {result["strategy_label"]}</title>
 <style>{_SHARED_CSS}</style></head><body>
 {_build_nav("/backtest")}
