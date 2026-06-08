@@ -85,6 +85,10 @@ def _run_backtest(
 
     p = params or {}
 
+    # 百分比参数：用户输入 5 表示 5%，需转为 0.05
+    _pct_keys = {"trailing_stop_pct", "roc_threshold"}
+    p = {k: (v / 100 if k in _pct_keys and v > 1 else v) for k, v in p.items()}
+
     strategy_map: dict[str, Callable[[], Strategy]] = {
         "trend_breakout": lambda: TrendBreakoutStrategy(
             breakout_period=p.get("breakout_period", 20),
@@ -102,7 +106,7 @@ def _run_backtest(
         ),
         "momentum": lambda: MomentumStrategy(
             roc_period=p.get("roc_period", 12),
-            roc_threshold=p.get("roc_threshold", 5.0),
+            roc_threshold=p.get("roc_threshold", 0.05),
             trailing_stop_pct=p.get("trailing_stop_pct", 0.05),
         ),
         "ma_cross": lambda: MACrossStrategy(
@@ -332,7 +336,10 @@ async def backtest_page(request: Request):
     strategy = qp.get("strategy", "bollinger_revert")
     params = _extract_params(strategy, qp)
 
-    result = _run_backtest(symbol, start, end, strategy, params)
+    try:
+        result = _run_backtest(symbol, start, end, strategy, params)
+    except Exception as e:
+        result = {"error": str(e)}
     symbols = _get_available_symbols()
 
     if "error" in result:
