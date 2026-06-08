@@ -283,6 +283,8 @@ class SignalService:
 
             stop_price = price * (1 - self._config.stop_loss_pct)
             qty = self._calc_quantity(price)
+            if qty <= 0:
+                continue
 
             buy_signals.append(
                 BuySignal(
@@ -344,8 +346,14 @@ class SignalService:
         return (qty // 100) * 100
 
     def _symbol_name(self, symbol: str) -> str:
-        """获取标的名称（简单占位，返回代码）。"""
-        return symbol
+        """获取标的名称。优先用 akshare 缓存，失败返回代码。"""
+        try:
+            from qs.web.data_pages import _get_stock_name
+
+            name = _get_stock_name(symbol)
+            return name if name else symbol
+        except Exception:
+            return symbol
 
     @staticmethod
     def _holding_status(current_price: float, stop_price: float) -> str:
