@@ -141,6 +141,14 @@ class TestKline:
         assert "<rect" in svg
         assert "polyline" in svg
 
+    def test_hover_hits_and_tooltip(self) -> None:
+        svg = render_kline_svg(_bars().tail(60))
+        assert 'class="kline-hit"' in svg
+        assert "data-date=" in svg
+        assert "data-close=" in svg
+        assert 'class="kline-tip"' in svg
+        assert "mousemove" in svg
+
     def test_empty_frame(self) -> None:
         html = render_kline_svg(pd.DataFrame())
         assert "暂无行情数据" in html

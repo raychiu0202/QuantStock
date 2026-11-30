@@ -634,6 +634,8 @@ def _build_detail_page(detail: SymbolDetail) -> str:
 
 <div class="card">
   <div class="section-header"><span class="icon">📉</span><h3>K 线图（近 120 个交易日）</h3></div>
+  <p class="text-muted" style="margin:-0.4rem 0 0.6rem">
+    鼠标移到任意一根 K 线上，可查看当日开盘/最高/最低/收盘、涨跌幅、成交量、均线与量比。</p>
   {chart}
 </div>
 
