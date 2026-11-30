@@ -16,7 +16,7 @@ _NAV_ITEMS = [
     ("/factor", "因子"),
     ("/ml", "ML选股"),
     ("/rotation", "轮动回测"),
-    ("/signal", "信号"),
+    ("/signal", "趋势交易"),
     ("/live", "行情"),
     ("/data", "数据管理"),
 ]

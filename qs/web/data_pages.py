@@ -17,43 +17,24 @@ from fastapi.responses import HTMLResponse
 from pandas import read_parquet
 
 from qs.commons.types import Symbol
+from qs.market.names import get_name, get_names_batch, load_names
 from qs.storage.paths import StoragePath
 from qs.web.nav import _SEARCH_SELECT_JS, _SHARED_CSS, _build_nav, _build_search_select
 
 router = APIRouter()
 
-# ---------------------------------------------------------------------------
-# 股票名称缓存（akshare → 内存，首次加载 ~6s，缓存 6 小时）
-# ---------------------------------------------------------------------------
-
-_STOCK_NAMES: dict[str, str] = {}
-_STOCK_NAMES_TS: float = 0
-_STOCK_NAMES_TTL = 6 * 3600
-
 
 def _get_stock_name(code: str) -> str:
-    names = _load_stock_names()
-    return names.get(code, "")
+    return get_name(code)
 
 
 def _get_stock_names_batch(codes: list[str]) -> dict[str, str]:
-    names = _load_stock_names()
-    return {c: names.get(c, "") for c in codes}
+    return get_names_batch(codes)
 
 
 def _load_stock_names() -> dict[str, str]:
-    global _STOCK_NAMES, _STOCK_NAMES_TS
-    if _STOCK_NAMES and (time.time() - _STOCK_NAMES_TS) < _STOCK_NAMES_TTL:
-        return _STOCK_NAMES
-    try:
-        import akshare as ak
-
-        df = ak.stock_info_a_code_name()
-        _STOCK_NAMES = dict(zip(df["code"], df["name"], strict=False))
-        _STOCK_NAMES_TS = time.time()
-    except Exception:
-        pass
-    return _STOCK_NAMES
+    """兼容旧调用：返回名称字典（股票 + ETF，带本地缓存）。"""
+    return load_names()
 
 
 def _market_board(code: str) -> str:

@@ -46,11 +46,16 @@ def register_signal_commands(cli: click.Group) -> None:
         click.echo(f"\n大盘状态: {icon} {regime_name}")
         click.echo(f"总仓位上限: {report.position_cap:.0%}   本金: {report.capital:,.0f}")
 
+        def _label(symbol: str, name: str) -> str:
+            return f"{name}({symbol})" if name else symbol
+
         actionable = [a for a in report.actions if a.action not in ("none", "hold")]
         if actionable:
             click.echo("\n今日操作:")
             for a in actionable:
-                click.echo(f"  {a.symbol}  参考价 {a.price:.2f}  止损 {a.stop_price:.2f}")
+                click.echo(
+                    f"  {_label(a.symbol, a.name)}  参考价 {a.price:.2f}  止损 {a.stop_price:.2f}"
+                )
                 click.echo(f"  → {_ACTION_CN[a.action]} {a.quantity} 股；{a.reason}")
 
         holds = [a for a in report.actions if a.action == "hold"]
@@ -58,14 +63,15 @@ def register_signal_commands(cli: click.Group) -> None:
             click.echo("\n持有中（无需操作）:")
             for a in holds:
                 click.echo(
-                    f"  {a.symbol}  参考价 {a.price:.2f}  止损 {a.stop_price:.2f}  {a.reason}"
+                    f"  {_label(a.symbol, a.name)}  参考价 {a.price:.2f}  "
+                    f"止损 {a.stop_price:.2f}  {a.reason}"
                 )
 
         waits = [a for a in report.actions if a.action == "none"]
         if waits:
             click.echo(f"\n观望 {len(waits)} 只：")
             for a in waits:
-                click.echo(f"  {a.symbol}  {a.reason}")
+                click.echo(f"  {_label(a.symbol, a.name)}  {a.reason}")
 
         if not actionable:
             click.echo("\n今日无买卖操作。")
@@ -104,6 +110,7 @@ def register_signal_commands(cli: click.Group) -> None:
     @signal.command("portfolio")
     def signal_portfolio() -> None:
         """查看当前持仓。"""
+        from qs.market.names import get_name
         from qs.signal.portfolio import PortfolioManager
 
         mgr = PortfolioManager()
@@ -113,11 +120,13 @@ def register_signal_commands(cli: click.Group) -> None:
             click.echo("当前无持仓。")
             return
 
-        click.echo(f"{'代码':<8} {'买入价':>8} {'数量':>6} {'买入日期':<12} {'止损线':>8}")
-        click.echo("-" * 50)
+        click.echo(f"{'标的':<20} {'买入价':>8} {'数量':>6} {'买入日期':<12} {'止损线':>8}")
+        click.echo("-" * 62)
         for h in holdings:
+            name = get_name(h.symbol)
+            label = f"{name}({h.symbol})" if name else h.symbol
             click.echo(
-                f"{h.symbol:<8} {h.entry_price:>8.2f} {h.quantity:>6} "
+                f"{label:<20} {h.entry_price:>8.2f} {h.quantity:>6} "
                 f"{h.entry_date:<12} {h.stop_price:>8.2f}"
             )
 

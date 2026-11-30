@@ -14,10 +14,12 @@ from pathlib import Path
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from qs.signal.detail import SymbolDetail, build_symbol_detail
 from qs.signal.portfolio import PortfolioManager
 from qs.signal.service import SignalService
 from qs.signal.types import Holding
 from qs.web.data_pages import _get_stock_names_batch
+from qs.web.kline import render_kline_svg
 from qs.web.nav import (
     _PAGE_FOOTER,
     _SEARCH_SELECT_JS,
@@ -107,6 +109,12 @@ def _render_regime_card(data: dict[str, object] | None) -> str:
 </div>"""
 
 
+def _display_name(item: dict[str, object], name_map: dict[str, str]) -> str:
+    """优先用信号报告里的中文名，缺失时回退到名称服务。"""
+    sym = str(item.get("symbol", ""))
+    return str(item.get("name") or name_map.get(sym, ""))
+
+
 def _render_action_table(actions: list[dict[str, object]], name_map: dict[str, str]) -> str:
     """渲染 12 只标的的每日动作表。"""
     if not actions:
@@ -114,24 +122,25 @@ def _render_action_table(actions: list[dict[str, object]], name_map: dict[str, s
     rows = ""
     for a in actions:
         sym = str(a.get("symbol", ""))
-        name = name_map.get(sym, "")
+        name = _display_name(a, name_map)
         name_cell = f"{name}<br><span class='text-muted'>{sym}</span>" if name else sym
         code = str(a.get("action", "none"))
         badge = _ACTION_BADGE.get(code, "status-none")
         qty = int(_f(a, "quantity"))
         qty_cell = str(qty) if qty > 0 else "-"
         rows += f"""<tr>
-  <td><a href="/?symbol={sym}">{name_cell}</a></td>
+  <td><a href="/signal/detail/{sym}">{name_cell}</a></td>
   <td>{a.get("state", "")}</td>
   <td><span class="status-badge {badge}">{_ACTION_CN.get(code, code)}</span></td>
   <td>{qty_cell}</td>
   <td>{_f(a, "price"):.2f}</td>
   <td>{_f(a, "stop_price"):.2f}</td>
   <td class="text-sm">{a.get("reason", "")}</td>
+  <td><a href="/signal/detail/{sym}" class="detail-link">详情 →</a></td>
 </tr>"""
     return f"""<table><thead><tr>
-  <th>代码</th><th>状态</th><th>建议</th><th>数量</th>
-  <th>参考价</th><th>止损价</th><th>理由</th>
+  <th>标的</th><th>状态</th><th>建议</th><th>数量</th>
+  <th>参考价</th><th>止损价</th><th>理由</th><th>详情</th>
 </tr></thead><tbody>{rows}</tbody></table>"""
 
 
@@ -228,15 +237,16 @@ def _build_signal_page(
             f'<div class="text-muted" style="margin-bottom:0.5rem">价格数据截至: {data_date}</div>'
         )
 
-    content = f"""{_page_wrap_start("实战信号")}
+    content = f"""{_page_wrap_start("趋势交易")}
 <style>
 .status-hold {{ background:#eff6ff; color:#2563eb; }}
 .status-none {{ background:#f3f4f6; color:#6b7280; }}
+.detail-link {{ font-size:0.82rem; white-space:nowrap; }}
 </style>
 {regime_card}
 
 <div class="card" style="display:flex;justify-content:space-between;align-items:center">
-  <h1>实战信号</h1>
+  <h1>趋势交易</h1>
   <button id="run-btn" onclick="runSignal()">运行信号分析</button>
 </div>
 {date_hint}
@@ -336,9 +346,151 @@ async def signal_history_page(dt: str) -> str:
     html = _build_signal_page(signal_data, holdings, history)
 
     # 在标题后插入返回链接
-    back_link = f'<div style="margin-bottom:1rem"><a href="/signal">&larr; 返回今日信号</a> &nbsp; 查看历史: {dt}</div>'
-    html = html.replace("<h1>实战信号</h1>", f"<h1>实战信号 — {dt}</h1>{back_link}", 1)
+    back_link = f'<div style="margin-bottom:1rem"><a href="/signal">&larr; 返回趋势交易</a> &nbsp; 查看历史: {dt}</div>'
+    html = html.replace("<h1>趋势交易</h1>", f"<h1>趋势交易 — {dt}</h1>{back_link}", 1)
     return html
+
+
+def _build_detail_page(detail: SymbolDetail) -> str:
+    """构建单只标的的详情页 HTML。"""
+    name = detail.name or detail.symbol
+    regime_cn = _REGIME_CN.get(detail.regime, detail.regime)
+    action_cn = _ACTION_CN.get(detail.action, detail.action)
+    badge = _ACTION_BADGE.get(detail.action, "status-none")
+    qty = str(detail.quantity) if detail.quantity > 0 else "-"
+    stop = f"{detail.stop_price:.2f}" if detail.stop_price > 0 else "-"
+
+    holding_html = ""
+    if detail.holding is not None:
+        h = detail.holding
+        holding_html = (
+            f'<div class="holding-line">当前持仓：{h.quantity} 股，'
+            f"买入价 {h.entry_price:.2f}，买入日期 {h.entry_date}</div>"
+        )
+
+    factor_html = "".join(
+        f'<div class="factor-item"><div class="k">{label}</div><div class="v">{value}</div></div>'
+        for label, value in detail.factors
+    )
+
+    condition_rows = ""
+    for c in detail.conditions:
+        mark = (
+            '<span class="cond-pass">✓ 通过</span>'
+            if c.passed
+            else '<span class="cond-fail">✗ 未通过</span>'
+        )
+        condition_rows += (
+            f"<tr><td>{c.label}</td><td>{c.current}</td>"
+            f'<td class="text-muted">{c.required}</td><td>{mark}</td></tr>'
+        )
+
+    volume_html = "".join(f"<li>{s}</li>" for s in detail.volume_analysis)
+    chart = render_kline_svg(detail.bars)
+
+    content = f"""{_page_wrap_start(f"{name} · 趋势交易详情")}
+<style>
+.detail-head {{ display:flex; justify-content:space-between; align-items:center; gap:1rem; }}
+.advice-grid {{ display:grid; grid-template-columns:repeat(4,1fr); gap:0.75rem;
+  margin-bottom:0.9rem; }}
+.advice-reason {{ font-size:0.9rem; color:#334155; line-height:1.65; }}
+.holding-line {{ margin-top:0.6rem; padding:0.5rem 0.75rem; background:#f8fafc;
+  border:1px solid #e2e8f0; border-radius:8px; font-size:0.85rem; color:#475569; }}
+.vp-list {{ margin-left:1.2rem; font-size:0.88rem; line-height:1.9; color:#334155; }}
+.factor-grid {{ display:grid; grid-template-columns:repeat(4,1fr); gap:0.6rem; }}
+.factor-item {{ background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;
+  padding:0.6rem 0.75rem; }}
+.factor-item .k {{ font-size:0.74rem; color:#64748b; }}
+.factor-item .v {{ font-size:0.98rem; font-weight:600; color:#0f172a; margin-top:0.15rem; }}
+.cond-pass {{ color:#16a34a; font-weight:600; }}
+.cond-fail {{ color:#dc2626; font-weight:600; }}
+</style>
+
+<div style="margin-bottom:1rem"><a href="/signal">&larr; 返回趋势交易</a></div>
+
+<div class="card detail-head">
+  <div>
+    <h1 style="margin-bottom:0.2rem">{name}
+      <span class="text-muted" style="font-size:0.9rem">{detail.symbol}</span></h1>
+    <div class="text-muted">价格数据截至 {detail.data_date} · 大盘状态：{regime_cn}</div>
+  </div>
+  <span class="status-badge {badge}" style="font-size:1rem;padding:0.4rem 0.9rem">
+    {action_cn}</span>
+</div>
+
+<div class="card">
+  <div class="section-header"><span class="icon">🧭</span><h3>当前建议</h3></div>
+  <div class="advice-grid">
+    <div class="metric"><div class="value">{action_cn}</div><div class="label">建议动作</div></div>
+    <div class="metric"><div class="value">{qty}</div><div class="label">数量（股）</div></div>
+    <div class="metric"><div class="value">{detail.price:.2f}</div><div class="label">参考价</div></div>
+    <div class="metric"><div class="value">{stop}</div><div class="label">止损价</div></div>
+  </div>
+  <div class="advice-reason">{detail.reason or "暂无明确建议"}</div>
+  {holding_html}
+</div>
+
+<div class="card">
+  <div class="section-header"><span class="icon">📉</span><h3>K 线图（近 120 个交易日）</h3></div>
+  {chart}
+</div>
+
+<div class="card">
+  <div class="section-header"><span class="icon">🔊</span><h3>量价分析</h3></div>
+  <ul class="vp-list">{volume_html}</ul>
+</div>
+
+<div class="card">
+  <div class="section-header"><span class="icon">📊</span><h3>常用因子</h3></div>
+  <div class="factor-grid">{factor_html}</div>
+</div>
+
+<div class="card">
+  <div class="section-header"><span class="icon">✅</span><h3>规则检查</h3></div>
+  <table><thead><tr>
+    <th>条件</th><th>当前数值</th><th>要求</th><th>结果</th>
+  </tr></thead><tbody>{condition_rows}</tbody></table>
+</div>
+
+<div class="page-help">
+  <h4>名词解释</h4>
+  <ul>
+    <li><b>量比</b>：今天成交量 ÷ 近 20 日平均成交量。大于 1.5 表示明显放量。</li>
+    <li><b>MA20 / MA60</b>：20 日 / 60 日移动平均线，代表短中期趋势方向。</li>
+    <li><b>ATR14</b>：近 14 日平均波动幅度，数值越大说明价格起伏越剧烈。</li>
+    <li><b>RSI14</b>：0–100 的强弱指标，高于 70 偏热、低于 30 偏冷。</li>
+    <li><b>60 日位置</b>：当前价处在近 60 日最低到最高区间的百分位，越接近 100% 越高。</li>
+    <li><b>OBV</b>：能量潮，把上涨日成交量加上、下跌日减去，用来看资金流入还是流出。</li>
+  </ul>
+</div>
+{_SEARCH_SELECT_JS}
+{_PAGE_FOOTER}"""
+    content = content.replace(_build_nav(""), _build_nav("/signal"), 1)
+    return content
+
+
+def _build_detail_error(message: str) -> str:
+    """详情数据缺失时的友好提示页。"""
+    content = f"""{_page_wrap_start("趋势交易详情")}
+<div style="margin-bottom:1rem"><a href="/signal">&larr; 返回趋势交易</a></div>
+<div class="card">
+  <h1>无法打开详情</h1>
+  <div class="alert alert-error">{message}</div>
+  <p class="text-muted">请先在「数据管理」下载该标的日线数据。</p>
+</div>
+{_PAGE_FOOTER}"""
+    content = content.replace(_build_nav(""), _build_nav("/signal"), 1)
+    return content
+
+
+@router.get("/signal/detail/{symbol}", response_class=HTMLResponse)
+async def signal_detail_page(symbol: str) -> str:
+    """单只标的详情：建议、K 线、量价、因子、规则检查。"""
+    try:
+        detail = build_symbol_detail(symbol)
+    except (KeyError, FileNotFoundError) as exc:
+        return _build_detail_error(str(exc))
+    return _build_detail_page(detail)
 
 
 # ── API 路由 ──────────────────────────────────────────

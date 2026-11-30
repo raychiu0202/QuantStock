@@ -16,6 +16,12 @@ _ROWS = 140
 _START = "2023-01-02"
 
 
+@pytest.fixture(autouse=True)
+def _stub_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """单元测试不访问网络获取中文名。"""
+    monkeypatch.setattr("qs.signal.service.get_name", lambda symbol: "")
+
+
 def _frame(closes: list[float], volume: list[float]) -> pd.DataFrame:
     return pd.DataFrame(
         {

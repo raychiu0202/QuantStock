@@ -69,7 +69,7 @@ async def index():
 <div class="card">
   <div class="section-header"><span class="icon">📖</span><h3>功能导航</h3></div>
   <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.75rem">
-    <a href="/signal" class="nav-feature"><b>信号</b><span>每日操作建议</span></a>
+    <a href="/signal" class="nav-feature"><b>趋势交易</b><span>每日操作建议</span></a>
     <a href="/compare" class="nav-feature"><b>对比</b><span>多策略PK</span></a>
     <a href="/factor" class="nav-feature"><b>因子</b><span>指标分析</span></a>
     <a href="/ml" class="nav-feature"><b>ML选股</b><span>机器学习打分</span></a>
@@ -82,7 +82,7 @@ async def index():
 <ol>
 <li>数据管理 → 下载数据 → 计算因子</li>
 <li>首页 → 单股回测（看策略表现）</li>
-<li>信号 → 每日操作建议（核心功能）</li>
+<li>趋势交易 → 每日操作建议（核心功能）</li>
 </ol>
 </div>
 </div>

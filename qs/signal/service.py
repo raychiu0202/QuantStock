@@ -24,6 +24,7 @@ import pandas as pd
 
 from qs.market.frames import load_adjusted_frame
 from qs.market.market_regime import detect_regime
+from qs.market.names import get_name
 from qs.signal.portfolio import PortfolioManager
 from qs.signal.types import (
     DailySignalReport,
@@ -110,6 +111,15 @@ class SignalService:
         """当前配置。"""
         return self._config
 
+    @property
+    def analyzer(self) -> TrendAnalyzer:
+        """趋势分析器（详情页复用同一套规则）。"""
+        return self._analyzer
+
+    def load_frames(self) -> dict[str, pd.DataFrame]:
+        """加载并准备好 12 只标的与大盘指数的日线。"""
+        return self._load_frames()
+
     def daily(self) -> DailySignalReport:
         """生成每日操作建议并保存。"""
         cfg = self._config
@@ -129,12 +139,12 @@ class SignalService:
             idx = len(df) - 1
             close = float(df["close"].iloc[idx])
             holding = holdings.get(sym)
-            position = self._build_position(holding, df) if holding else None
+            position = self.build_position(holding, df) if holding else None
             if position is not None:
                 positions[sym] = position
 
             decision = self._analyzer.evaluate(df, idx, position, regime)
-            action, quantity = self._resolve_action(
+            action, quantity = self.resolve_action(
                 decision.action, position, equity, close, decision.stop_distance
             )
             evaluations.append(
@@ -160,7 +170,7 @@ class SignalService:
         actions = [
             SymbolAction(
                 symbol=ev.symbol,
-                name=ev.symbol,
+                name=get_name(ev.symbol),
                 state="持有" if ev.holding is not None else "空仓",
                 action=ev.action,
                 quantity=ev.quantity,
@@ -213,7 +223,7 @@ class SignalService:
 
     # ── 规则与仓位 ──
 
-    def _resolve_action(
+    def resolve_action(
         self,
         action: str,
         position: TrendPosition | None,
@@ -282,7 +292,7 @@ class SignalService:
             return "大盘熊市，只管理持仓、不建新仓"
         return "未满足右侧突破条件（趋势/突破/量能），继续等待"
 
-    def _build_position(self, holding: Holding, df: pd.DataFrame) -> TrendPosition:
+    def build_position(self, holding: Holding, df: pd.DataFrame) -> TrendPosition:
         """从持仓记录恢复策略状态；缺失时用数据补齐。"""
         stop_distance = holding.initial_stop_distance
         if stop_distance <= 0:

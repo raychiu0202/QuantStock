@@ -520,3 +520,27 @@
 ---
 
 **最后更新：** 2026-11-30（T10 完成）
+
+---
+
+### T10.2 — 趋势交易页面细化：独立菜单 + 中文名 + 详情页（完成日期 2026-11-30）
+
+- **Epic / Feature:** Phase 10（业务化改造）
+- **关键产出:**
+  - 导航「信号」更名「趋势交易」，首页功能卡片同步
+  - `qs/market/names.py`：股票 + ETF 中文名，7 天本地缓存，网络失败用内置兜底
+  - 信号表、CLI、持仓列表统一显示「中文名（代码）」
+  - 详情页 `/signal/detail/{symbol}`：当前建议、120 日 SVG K 线 + MA20/MA60 + 成交量、
+    量价分析（量比/5 日 20 日量能/涨跌日量能/OBV/突破形态）、13 个常用因子、
+    7 条建仓或 5 条持仓规则逐项检查
+  - 信号表「理由」右侧增加「详情 →」链接
+- **Spec:** `qs/specs/T10.2-signal-detail-spec.md`
+- **测试:** 新增 names 缓存 7 例、详情分析 6 例、页面/K线/路由 7 例；全套 1040 通过
+- **自检:** ruff / ruff format / mypy（157 文件）全绿
+- **关联文件:** `qs/market/names.py`、`qs/signal/detail.py`、`qs/web/kline.py`、
+  `qs/web/signal_pages.py`、`qs/web/nav.py`、`qs/web/app.py`、`qs/signal/service.py`、
+  `qs/execution/cli/signal_cmd.py`
+
+---
+
+**最后更新：** 2026-11-30（T10.2 完成）
