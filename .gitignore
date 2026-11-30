@@ -41,6 +41,9 @@ data/
 # 报告输出（不提交）
 data/reports/
 
+# 用户本地持仓/配置（不提交）
+signal/
+
 # IDE
 .idea/
 .vscode/
