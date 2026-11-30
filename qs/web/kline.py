@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import pandas as pd
 
-__all__ = ["render_kline_svg"]
+__all__ = ["aggregate_bars", "render_kline_svg"]
+
+# 周期 → pandas resample 规则（周线按周五收盘）
+_PERIOD_RULE = {"week": "W-FRI", "month": "ME"}
 
 _UP = "#dc2626"
 _DOWN = "#16a34a"
@@ -69,6 +72,35 @@ _TOOLTIP_JS = """<script>
   wrap.addEventListener('mouseleave', function() { tip.style.display = 'none'; });
 })();
 </script>"""
+
+
+def aggregate_bars(bars: pd.DataFrame, period: str) -> pd.DataFrame:
+    """把日线聚合为周线/月线；period 非 week/month 时原样返回。"""
+    rule = _PERIOD_RULE.get(period)
+    if rule is None or bars.empty:
+        return bars
+
+    frame = bars.copy()
+    frame["date"] = pd.to_datetime(frame["date"])
+    agg = (
+        frame.set_index("date")
+        .resample(rule)
+        .agg(
+            {
+                "open": "first",
+                "high": "max",
+                "low": "min",
+                "close": "last",
+                "volume": "sum",
+            }
+        )
+        .dropna(subset=["open", "high", "low", "close"])
+        .reset_index()
+    )
+    agg["ma_fast"] = agg["close"].rolling(20).mean()
+    agg["ma_slow"] = agg["close"].rolling(60).mean()
+    agg["vol_ma"] = agg["volume"].rolling(20).mean()
+    return agg
 
 
 def render_kline_svg(bars: pd.DataFrame, width: int = 920, height: int = 430) -> str:
@@ -131,7 +163,8 @@ def render_kline_svg(bars: pd.DataFrame, width: int = 920, height: int = 430) ->
     ]
     parts.append(f'<rect x="0" y="0" width="{width}" height="{height}" fill="#fff"/>')
 
-    # 价格网格 + 右侧刻度
+    # 价格网格 + 右侧刻度（低价标的用 3 位小数）
+    price_spec = ".3f" if p_max < 10 else ".2f"
     for k in range(5):
         value = p_min + (p_max - p_min) * k / 4
         y = y_price(value)
@@ -141,7 +174,7 @@ def render_kline_svg(bars: pd.DataFrame, width: int = 920, height: int = 430) ->
         )
         parts.append(
             f'<text x="{pad_left + plot_w + 5}" y="{y + 3:.1f}" font-size="10" '
-            f'fill="{_TEXT}">{value:.2f}</text>'
+            f'fill="{_TEXT}">{value:{price_spec}}</text>'
         )
 
     # 成交量区网格

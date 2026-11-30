@@ -130,7 +130,8 @@ class TestBuildSymbolDetail:
         assert detail.action == "entry"
         assert detail.quantity >= 100
         assert not detail.bars.empty
-        assert len(detail.bars) <= 120
+        # 保留完整历史，K 线图按周期与区间截取
+        assert len(detail.bars) >= 120
         assert detail.data_date
 
     def test_unknown_symbol_raises(self, tmp_path: Path) -> None:

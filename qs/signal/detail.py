@@ -122,7 +122,7 @@ def build_symbol_detail(
         price=round(close, 3),
         stop_price=round(decision.stop_price, 3),
         reason=decision.reason,
-        bars=df.tail(120).copy(),
+        bars=df.copy(),
         factors=analysis.factors,
         conditions=analysis.conditions,
         volume_analysis=analysis.volume_analysis,
@@ -171,16 +171,16 @@ def _build_factors(df: pd.DataFrame, idx: int, row: pd.Series) -> list[tuple[str
     position_pct = (close - low) / (high - low) if high > low else 0.5
 
     return [
-        ("收盘价", f"{close:.2f}"),
-        ("MA20", _fmt(row.get("ma_fast"))),
-        ("MA60", _fmt(row.get("ma_slow"))),
-        ("MA60 斜率（20日）", _fmt(row.get("ma_slow_slope"), signed=True)),
+        ("收盘价", _price(close)),
+        ("MA20", _price(row.get("ma_fast"))),
+        ("MA60", _price(row.get("ma_slow"))),
+        ("MA60 斜率（20日）", _fmt(row.get("ma_slow_slope"), signed=True, digits=3)),
         ("20 日涨幅", _pct(row.get("ret20"))),
-        ("ATR14", _fmt(atr)),
+        ("ATR14", _price(atr)),
         ("ATR 占价", _ratio_pct(atr, close)),
         ("量比", _fmt(row.get("volume_ratio"))),
         ("距 20 日高点", _distance(close, _num(row.get("high_breakout")))),
-        ("周线 MA20", _fmt(row.get("weekly_ma"))),
+        ("周线 MA20", _price(row.get("weekly_ma"))),
         ("RSI14", f"{_rsi(close_series):.1f}"),
         ("60 日位置", f"{position_pct:.0%}"),
         ("20 日平均成交额", _amount(amount)),
@@ -207,31 +207,31 @@ def _entry_conditions(row: pd.Series, regime: str) -> list[Condition]:
         Condition(
             "周线收盘 > 20 周均线",
             weekly_ma is not None and close > weekly_ma,
-            f"收盘 {close:.2f} / 周线MA {_fmt(weekly_ma)}",
+            f"收盘 {_price(close)} / 周线MA {_price(weekly_ma)}",
             "收盘站上 20 周均线",
         ),
         Condition(
             "收盘 > MA20",
             ma_fast is not None and close > ma_fast,
-            f"收盘 {close:.2f} / MA20 {_fmt(ma_fast)}",
+            f"收盘 {_price(close)} / MA20 {_price(ma_fast)}",
             "收盘在 MA20 上方",
         ),
         Condition(
             "MA20 > MA60",
             ma_fast is not None and ma_slow is not None and ma_fast > ma_slow,
-            f"MA20 {_fmt(ma_fast)} / MA60 {_fmt(ma_slow)}",
+            f"MA20 {_price(ma_fast)} / MA60 {_price(ma_slow)}",
             "短均线在长均线上方",
         ),
         Condition(
             "MA60 向上（20 日斜率 > 0）",
             slope is not None and slope > 0,
-            _fmt(slope, signed=True),
+            _fmt(slope, signed=True, digits=3),
             "大于 0",
         ),
         Condition(
             "收盘突破前 20 日高点",
             breakout is not None and close > breakout,
-            f"收盘 {close:.2f} / 前高 {_fmt(breakout)}",
+            f"收盘 {_price(close)} / 前高 {_price(breakout)}",
             "收盘高于前 20 日最高价",
         ),
         Condition(
@@ -261,19 +261,19 @@ def _holding_conditions(row: pd.Series, position: TrendPosition, regime: str) ->
         Condition(
             "未触发止损（收盘 ≥ 止损线）",
             close >= position.stop_price,
-            f"收盘 {close:.2f} / 止损 {position.stop_price:.2f}",
+            f"收盘 {_price(close)} / 止损 {_price(position.stop_price)}",
             "收盘价不低于止损线",
         ),
         Condition(
             "未跌破 MA60",
             ma_slow is not None and close >= ma_slow,
-            f"收盘 {close:.2f} / MA60 {_fmt(ma_slow)}",
+            f"收盘 {_price(close)} / MA60 {_price(ma_slow)}",
             "收盘价不低于 MA60",
         ),
         Condition(
             "非「大盘转熊 + 跌破 MA20」",
             not (regime == "bearish" and ma_fast is not None and close < ma_fast),
-            f"大盘 {_REGIME_CN.get(regime, regime)} / MA20 {_fmt(ma_fast)}",
+            f"大盘 {_REGIME_CN.get(regime, regime)} / MA20 {_price(ma_fast)}",
             "两者不能同时成立",
         ),
         Condition(
@@ -335,16 +335,19 @@ def _volume_analysis(df: pd.DataFrame, idx: int, row: pd.Series) -> list[str]:
 
     close_now = float(row["close"])
     breakout = _num(row.get("high_breakout"))
-    if breakout is not None:
+    if breakout is not None and breakout > 0:
+        gap = close_now / breakout - 1.0
+        gap_text = f"高 {gap:.1%}" if gap >= 0 else f"差 {abs(gap):.1%}"
+        prefix = f"收盘 {_price(close_now)} 对比前 20 日高点 {_price(breakout)}，{gap_text}"
         if close_now > breakout:
             if ratio is not None and ratio >= 1.5:
-                sentences.append("收盘已站上前 20 日高点，且伴随放量，属于放量突破。")
+                sentences.append(f"{prefix}，且伴随放量，属于放量突破。")
             else:
-                sentences.append("收盘已站上前 20 日高点，但量能一般，突破力度待确认。")
+                sentences.append(f"{prefix}，但量能一般，突破力度待确认。")
         elif ratio is not None and ratio < 1.0:
-            sentences.append("收盘仍在前 20 日高点下方，且成交缩量，属于缩量回调。")
+            sentences.append(f"{prefix}，且成交缩量，属于缩量回调。")
         else:
-            sentences.append("收盘仍在前 20 日高点下方，尚未突破。")
+            sentences.append(f"{prefix}，尚未突破。")
 
     if not sentences:
         sentences.append("数据不足，暂时无法给量价解读。")
@@ -400,11 +403,19 @@ def _num(value: object) -> float | None:
     return None if np.isnan(result) else result
 
 
-def _fmt(value: object, signed: bool = False) -> str:
+def _fmt(value: object, signed: bool = False, digits: int = 2) -> str:
     number = _num(value)
     if number is None:
         return "-"
-    return f"{number:+.2f}" if signed else f"{number:.2f}"
+    return f"{number:+.{digits}f}" if signed else f"{number:.{digits}f}"
+
+
+def _price(value: object) -> str:
+    """价格显示：10 元以下保留 3 位小数，避免低价 ETF 被四舍五入失真。"""
+    number = _num(value)
+    if number is None:
+        return "-"
+    return f"{number:.3f}" if abs(number) < 10 else f"{number:.2f}"
 
 
 def _pct(value: object) -> str:

@@ -10,7 +10,7 @@ from qs.signal.detail import Condition, SymbolDetail
 from qs.signal.types import Holding
 from qs.strategy.builtin.trend_follow import TrendAnalyzer
 from qs.web.app import app
-from qs.web.kline import render_kline_svg
+from qs.web.kline import aggregate_bars, render_kline_svg
 from qs.web.signal_pages import (
     _build_detail_error,
     _build_detail_page,
@@ -153,6 +153,26 @@ class TestKline:
         html = render_kline_svg(pd.DataFrame())
         assert "暂无行情数据" in html
 
+    def test_aggregate_weekly_ohlcv(self) -> None:
+        daily = _bars().head(9)
+        weekly = aggregate_bars(daily, "week")
+        assert len(weekly) == 2
+        first = daily.head(4)
+        assert weekly["open"].iloc[0] == pytest.approx(float(first["open"].iloc[0]))
+        assert weekly["high"].iloc[0] == pytest.approx(float(first["high"].max()))
+        assert weekly["low"].iloc[0] == pytest.approx(float(first["low"].min()))
+        assert weekly["close"].iloc[0] == pytest.approx(float(first["close"].iloc[-1]))
+        assert weekly["volume"].iloc[0] == pytest.approx(float(first["volume"].sum()))
+
+    def test_aggregate_monthly(self) -> None:
+        monthly = aggregate_bars(_bars(), "month")
+        assert len(monthly) >= 1
+        assert {"date", "open", "high", "low", "close", "volume"} <= set(monthly.columns)
+
+    def test_aggregate_day_passthrough(self) -> None:
+        daily = _bars().head(10)
+        assert aggregate_bars(daily, "day") is daily
+
 
 class TestDetailPage:
     def test_contains_analysis_sections(self) -> None:
@@ -166,6 +186,26 @@ class TestDetailPage:
         assert "建仓买入" in html
         assert "✓ 通过" in html
 
+    def test_chart_controls(self) -> None:
+        html = _build_detail_page(_detail())
+        assert "chart-controls" in html
+        assert "period=week" in html
+        assert "period=month" in html
+        assert "span=250" in html
+
+    def test_week_period_title(self) -> None:
+        html = _build_detail_page(_detail(), period="week", span=60)
+        assert "K 线图（周线" in html
+        assert 'class="active">周线</a>' in html
+
+    def test_low_price_three_decimals(self) -> None:
+        from dataclasses import replace
+
+        detail = replace(_detail(), price=0.457, stop_price=0.412)
+        html = _build_detail_page(detail)
+        assert "0.457" in html
+        assert "0.412" in html
+
     def test_error_page(self) -> None:
         html = _build_detail_error("标的 AAA 不在交易池中")
         assert "无法打开详情" in html
@@ -178,3 +218,17 @@ class TestDetailPage:
         assert response.status_code == 200
         assert "黄金ETF华安" in response.text
         assert "K 线图" in response.text
+
+    def test_route_week_query(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("qs.web.signal_pages.build_symbol_detail", lambda symbol: _detail())
+        client = TestClient(app)
+        response = client.get("/signal/detail/518880?period=week&span=60")
+        assert response.status_code == 200
+        assert "K 线图（周线" in response.text
+
+    def test_route_invalid_query_falls_back(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("qs.web.signal_pages.build_symbol_detail", lambda symbol: _detail())
+        client = TestClient(app)
+        response = client.get("/signal/detail/518880?period=bad&span=999")
+        assert response.status_code == 200
+        assert "K 线图（日线" in response.text

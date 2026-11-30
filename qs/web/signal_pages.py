@@ -20,7 +20,7 @@ from qs.signal.portfolio import PortfolioManager
 from qs.signal.service import SignalService
 from qs.signal.types import Holding, SignalConfig
 from qs.web.data_pages import _get_stock_names_batch
-from qs.web.kline import render_kline_svg
+from qs.web.kline import aggregate_bars, render_kline_svg
 from qs.web.nav import (
     _PAGE_FOOTER,
     _SEARCH_SELECT_JS,
@@ -55,10 +55,20 @@ _ACTION_BADGE = {
 _ACTION_SORT = {"exit": 0, "reduce": 1, "add": 2, "entry": 3, "hold": 4, "none": 5}
 _SIGNAL_DIR = Path("data/signals")
 
+_PERIOD_CN = {"day": "日线", "week": "周线", "month": "月线"}
+_SPAN_OPTIONS = (60, 120, 250)
+
 
 def _f(d: dict[str, object], key: str, default: float = 0.0) -> float:
     """从 dict[str, object] 中安全提取 float 值。"""
     return float(d.get(key, default))  # type: ignore[arg-type]
+
+
+def _price(value: float) -> str:
+    """价格显示：10 元以下保留 3 位小数，避免低价 ETF 失真。"""
+    if not value:
+        return "-"
+    return f"{value:.3f}" if abs(value) < 10 else f"{value:.2f}"
 
 
 # ── 辅助函数 ──────────────────────────────────────────
@@ -157,7 +167,7 @@ def _render_action_table(
 
         price = _f(a, "price")
         stop = _f(a, "stop_price")
-        stop_cell = f"{stop:.2f}" if stop > 0 else "-"
+        stop_cell = _price(stop)
 
         holding = held_by_symbol.get(sym)
         held_qty = holding.quantity if holding else 0
@@ -166,7 +176,7 @@ def _render_action_table(
             pnl = (price - cost) * held_qty
             pnl_pct = price / cost - 1.0 if cost > 0 else 0.0
             weight = held_qty * price / capital if capital > 0 else 0.0
-            cost_cell = f"{cost:.2f}"
+            cost_cell = _price(cost)
             pnl_cell = f'<span class="{_pnl_class(pnl)}">{pnl:+,.0f}（{pnl_pct:+.1%}）</span>'
             weight_cell = f"{weight:.1%}"
             held_cell = str(held_qty)
@@ -196,7 +206,7 @@ def _render_action_table(
     <div class="text-muted">{suggest_html}</div></td>
   <td data-key="held" data-type="num" data-v="{held_qty}">{held_cell}</td>
   <td data-key="cost" data-type="num" data-v="{cost}">{cost_cell}</td>
-  <td data-key="price" data-type="num" data-v="{price}">{price:.2f}</td>
+  <td data-key="price" data-type="num" data-v="{price}">{_price(price)}</td>
   <td data-key="pnl" data-type="num" data-v="{pnl}">{pnl_cell}</td>
   <td data-key="weight" data-type="num" data-v="{weight}">{weight_cell}</td>
   <td data-key="stop" data-type="num" data-v="{stop}">{stop_cell}</td>
@@ -233,7 +243,7 @@ def _render_portfolio_section(holdings: list[Holding], name_map: dict[str, str])
         name = name_map.get(sym, "")
         name_cell = f"{name}<br><span class='text-muted'>{sym}</span>" if name else sym
         rows += f"""<tr>
-  <td>{name_cell}</td><td>{price:.2f}</td><td>{qty}</td><td>{d}</td>
+  <td>{name_cell}</td><td>{_price(price)}</td><td>{qty}</td><td>{d}</td>
   <td><button class="btn-del" onclick="removeHolding('{sym}')">删除</button></td>
 </tr>"""
 
@@ -553,21 +563,44 @@ async def signal_history_page(dt: str) -> str:
     return html
 
 
-def _build_detail_page(detail: SymbolDetail) -> str:
+def _chart_controls(symbol: str, period: str, span: int) -> str:
+    """K 线周期与区间切换按钮（链接刷新）。"""
+
+    def link(url: str, text: str, active: bool) -> str:
+        cls = ' class="active"' if active else ""
+        return f'<a href="{url}"{cls}>{text}</a>'
+
+    periods_text = "".join(
+        link(f"/signal/detail/{symbol}?period={p}&span={span}", label, p == period)
+        for p, label in _PERIOD_CN.items()
+    )
+    spans_text = "".join(
+        link(f"/signal/detail/{symbol}?period={period}&span={s}", f"{s} 根", s == span)
+        for s in _SPAN_OPTIONS
+    )
+    return (
+        '<div class="chart-controls">'
+        f'<div class="group"><span>周期</span>{periods_text}</div>'
+        f'<div class="group"><span>区间</span>{spans_text}</div>'
+        "</div>"
+    )
+
+
+def _build_detail_page(detail: SymbolDetail, period: str = "day", span: int = 120) -> str:
     """构建单只标的的详情页 HTML。"""
     name = detail.name or detail.symbol
     regime_cn = _REGIME_CN.get(detail.regime, detail.regime)
     action_cn = _ACTION_CN.get(detail.action, detail.action)
     badge = _ACTION_BADGE.get(detail.action, "status-none")
     qty = str(detail.quantity) if detail.quantity > 0 else "-"
-    stop = f"{detail.stop_price:.2f}" if detail.stop_price > 0 else "-"
+    stop = _price(detail.stop_price)
 
     holding_html = ""
     if detail.holding is not None:
         h = detail.holding
         holding_html = (
             f'<div class="holding-line">当前持仓：{h.quantity} 股，'
-            f"买入价 {h.entry_price:.2f}，买入日期 {h.entry_date}</div>"
+            f"买入价 {_price(h.entry_price)}，买入日期 {h.entry_date}</div>"
         )
 
     factor_html = "".join(
@@ -588,7 +621,11 @@ def _build_detail_page(detail: SymbolDetail) -> str:
         )
 
     volume_html = "".join(f"<li>{s}</li>" for s in detail.volume_analysis)
-    chart = render_kline_svg(detail.bars)
+    chart_bars = detail.bars if period == "day" else aggregate_bars(detail.bars, period)
+    chart_bars = chart_bars.tail(span)
+    chart = render_kline_svg(chart_bars)
+    period_cn = _PERIOD_CN.get(period, "日线")
+    controls = _chart_controls(detail.symbol, period, span)
 
     content = f"""{_page_wrap_start(f"{name} · 趋势交易详情")}
 <style>
@@ -606,6 +643,13 @@ def _build_detail_page(detail: SymbolDetail) -> str:
 .factor-item .v {{ font-size:0.98rem; font-weight:600; color:#0f172a; margin-top:0.15rem; }}
 .cond-pass {{ color:#16a34a; font-weight:600; }}
 .cond-fail {{ color:#dc2626; font-weight:600; }}
+.chart-controls {{ display:flex; gap:1.5rem; flex-wrap:wrap; margin:-0.1rem 0 0.6rem;
+  font-size:0.85rem; }}
+.chart-controls .group {{ display:flex; gap:0.35rem; align-items:center; }}
+.chart-controls .group > span {{ color:#64748b; }}
+.chart-controls a {{ padding:0.12rem 0.6rem; border:1px solid #e2e8f0; border-radius:999px;
+  color:#475569; text-decoration:none; }}
+.chart-controls a.active {{ background:#0f172a; border-color:#0f172a; color:#fff; }}
 </style>
 
 <div style="margin-bottom:1rem"><a href="/signal">&larr; 返回趋势交易</a></div>
@@ -625,7 +669,7 @@ def _build_detail_page(detail: SymbolDetail) -> str:
   <div class="advice-grid">
     <div class="metric"><div class="value">{action_cn}</div><div class="label">建议动作</div></div>
     <div class="metric"><div class="value">{qty}</div><div class="label">数量（股）</div></div>
-    <div class="metric"><div class="value">{detail.price:.2f}</div><div class="label">参考价</div></div>
+    <div class="metric"><div class="value">{_price(detail.price)}</div><div class="label">参考价</div></div>
     <div class="metric"><div class="value">{stop}</div><div class="label">止损价</div></div>
   </div>
   <div class="advice-reason">{detail.reason or "暂无明确建议"}</div>
@@ -633,9 +677,11 @@ def _build_detail_page(detail: SymbolDetail) -> str:
 </div>
 
 <div class="card">
-  <div class="section-header"><span class="icon">📉</span><h3>K 线图（近 120 个交易日）</h3></div>
-  <p class="text-muted" style="margin:-0.4rem 0 0.6rem">
-    鼠标移到任意一根 K 线上，可查看当日开盘/最高/最低/收盘、涨跌幅、成交量、均线与量比。</p>
+  <div class="section-header"><span class="icon">📉</span><h3>K 线图（{period_cn} · 近 {len(chart_bars)} 根）</h3></div>
+  {controls}
+  <p class="text-muted" style="margin:-0.2rem 0 0.6rem">
+    鼠标移到任意一根 K 线上，可查看开盘/最高/最低/收盘、涨跌幅、成交量、均线与量比。
+    周期切换只影响 K 线图，规则检查仍按日线最新数据。</p>
   {chart}
 </div>
 
@@ -688,13 +734,22 @@ def _build_detail_error(message: str) -> str:
 
 
 @router.get("/signal/detail/{symbol}", response_class=HTMLResponse)
-async def signal_detail_page(symbol: str) -> str:
+async def signal_detail_page(symbol: str, period: str = "day", span: str = "120") -> str:
     """单只标的详情：建议、K 线、量价、因子、规则检查。"""
+    if period not in _PERIOD_CN:
+        period = "day"
+    try:
+        span_value = int(span)
+    except ValueError:
+        span_value = 120
+    if span_value not in _SPAN_OPTIONS:
+        span_value = 120
+
     try:
         detail = build_symbol_detail(symbol)
     except (KeyError, FileNotFoundError) as exc:
         return _build_detail_error(str(exc))
-    return _build_detail_page(detail)
+    return _build_detail_page(detail, period=period, span=span_value)
 
 
 # ── API 路由 ──────────────────────────────────────────
