@@ -18,6 +18,7 @@ from qs.execution.cli.ml_cmd import ml
 from qs.execution.cli.portfolio_cmd import register_portfolio_commands
 from qs.execution.cli.signal_cmd import register_signal_commands
 from qs.execution.cli.trading_cmd import register_trading_commands
+from qs.execution.cli.trend_cmd import register_trend_commands
 
 __all__ = ["cli"]
 
@@ -37,3 +38,4 @@ register_portfolio_commands(cli)
 register_trading_commands(cli)
 register_market_commands(cli)
 register_signal_commands(cli)
+register_trend_commands(cli)

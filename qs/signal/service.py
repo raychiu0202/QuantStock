@@ -1,11 +1,13 @@
-"""SignalService — 每日实战信号服务。
+"""SignalService — 每日右侧趋势操作建议。
 
-核心流程（daily() 五步）：
-    1. 读取用户持仓（portfolio.json）
-    2. 拉取大盘数据 → 判断市场状态
-    3. 对持仓逐只检查止损止盈
-    4. ML 选股打分（可选，降级时跳过）
-    5. 综合输出 DailySignalReport + 保存 JSON
+与回测共用 TrendAnalyzer 规则：
+    1. 读取本地日线（12 只标的 + 510300），计算指标
+    2. 用 510300 判断大盘状态，确定总仓位上限
+    3. 对每只标的评估：建仓 / 加仓 / 减仓 / 清仓 / 持有
+    4. 按本金与 0.5% 单笔风险计算建议数量，组合层面约束持仓数
+    5. 保存 JSON，并回写持仓策略状态（止损、最高价、加仓/减仓标记）
+
+决策在收盘后生成，用户次日开盘执行；与回测口径一致。
 
 依赖约束（architecture §5）：
     signal 可依赖 commons + market + strategy + risk + storage + factor + ml。
@@ -14,50 +16,94 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 import pandas as pd
 
-from qs.commons.types import Symbol
-from qs.risk.stop_loss import StopLossConfig, StopLossManager
+from qs.market.frames import load_adjusted_frame
+from qs.market.market_regime import detect_regime
 from qs.signal.portfolio import PortfolioManager
 from qs.signal.types import (
-    BuySignal,
     DailySignalReport,
     Holding,
-    HoldingStatus,
-    SellSignal,
     SignalConfig,
+    SymbolAction,
+)
+from qs.strategy.builtin.trend_follow import (
+    ACTION_ADD,
+    ACTION_ENTRY,
+    ACTION_EXIT,
+    ACTION_HOLD,
+    ACTION_NONE,
+    ACTION_REDUCE,
+    TrendAnalyzer,
+    TrendConfig,
+    TrendPosition,
 )
 
 __all__ = ["SignalService"]
 
 _DEFAULT_SIGNAL_DIR = Path("data/signals")
 _DEFAULT_CONFIG_PATH = Path("signal/config.json")
+_HUNDRED = 100
 
-# 市场状态 → 建议仓位比例
-_REGIME_POSITION_MAP: dict[str, float] = {
-    "bullish": 0.8,
-    "ranging": 0.3,
-    "bearish": 0.0,
+# 大盘状态 → 总仓位上限（与 backtest 保持一致）
+_EXPOSURE_BY_REGIME: dict[str, float] = {
+    "bullish": 0.80,
+    "ranging": 0.50,
+    "bearish": 0.20,
+}
+
+_ACTION_PRIORITY: dict[str, int] = {
+    ACTION_EXIT: 0,
+    ACTION_REDUCE: 1,
+    ACTION_ADD: 2,
+    ACTION_ENTRY: 3,
+    ACTION_HOLD: 4,
+    ACTION_NONE: 5,
 }
 
 
+@dataclass
+class _Evaluation:
+    """单只标的的评估中间结果。"""
+
+    symbol: str
+    close: float
+    holding: Holding | None
+    position: TrendPosition | None
+    action: str
+    quantity: int
+    stop_price: float
+    reason: str
+    score: float
+    volume_ratio: float
+
+
 class SignalService:
-    """每日实战信号服务。"""
+    """每日右侧趋势信号服务。"""
 
     def __init__(
         self,
         config_path: Path | None = None,
         portfolio_dir: Path | None = None,
         signal_dir: Path | None = None,
+        data_dir: Path | None = None,
     ) -> None:
         self._config_path = config_path or _DEFAULT_CONFIG_PATH
         self._portfolio_mgr = PortfolioManager(portfolio_dir)
         self._signal_dir = signal_dir or _DEFAULT_SIGNAL_DIR
         self._config = self._load_config()
-        self._data_date: str = ""  # 最新数据日期
+        self._data_dir = data_dir if data_dir is not None else Path(self._config.data_dir)
+        self._analyzer = TrendAnalyzer(
+            TrendConfig(
+                risk_per_trade=self._config.risk_per_trade,
+                max_positions=self._config.max_positions,
+            )
+        )
+        self._data_date = ""
 
     @property
     def config(self) -> SignalConfig:
@@ -65,39 +111,221 @@ class SignalService:
         return self._config
 
     def daily(self) -> DailySignalReport:
-        """执行每日信号分析。
+        """生成每日操作建议并保存。"""
+        cfg = self._config
+        frames = self._load_frames()
+        index_df = frames[cfg.index_symbol]
+        self._data_date = str(index_df["date"].iloc[-1].date())
+        regime = self._detect_regime(index_df)
+        cap = _EXPOSURE_BY_REGIME.get(regime, 0.5)
 
-        Returns:
-            DailySignalReport 包含买入/卖出信号和持仓状态。
-        """
-        today = date.today().isoformat()
-        holdings = self._portfolio_mgr.load()
+        holdings = {h.symbol: h for h in self._portfolio_mgr.load()}
+        equity = cfg.capital
+        positions: dict[str, TrendPosition] = {}
+        evaluations: list[_Evaluation] = []
 
-        # Step 2: 判断大盘状态
-        regime, regime_display = self._detect_market_regime()
-        position_pct = _REGIME_POSITION_MAP.get(regime, 0.3)
+        for sym in cfg.symbols:
+            df = frames[sym]
+            idx = len(df) - 1
+            close = float(df["close"].iloc[idx])
+            holding = holdings.get(sym)
+            position = self._build_position(holding, df) if holding else None
+            if position is not None:
+                positions[sym] = position
 
-        # Step 3: 持仓止损止盈检查
-        sell_signals, holding_statuses = self._check_holdings(holdings)
+            decision = self._analyzer.evaluate(df, idx, position, regime)
+            action, quantity = self._resolve_action(
+                decision.action, position, equity, close, decision.stop_distance
+            )
+            evaluations.append(
+                _Evaluation(
+                    symbol=sym,
+                    close=close,
+                    holding=holding,
+                    position=position,
+                    action=action,
+                    quantity=quantity,
+                    stop_price=decision.stop_price,
+                    reason=decision.reason,
+                    score=decision.score,
+                    volume_ratio=decision.volume_ratio,
+                )
+            )
 
-        # Step 4: ML 选股（仅非熊市且有空余仓位时）
-        buy_signals: list[BuySignal] = []
-        if regime != "bearish":
-            buy_signals = self._ml_stock_picking(holdings, position_pct)
+        exposure = sum(
+            ev.position.quantity * ev.close for ev in evaluations if ev.position is not None
+        )
+        self._apply_portfolio_limits(evaluations, holdings, equity, cap, exposure, regime)
+
+        actions = [
+            SymbolAction(
+                symbol=ev.symbol,
+                name=ev.symbol,
+                state="持有" if ev.holding is not None else "空仓",
+                action=ev.action,
+                quantity=ev.quantity,
+                price=round(ev.close, 3),
+                stop_price=round(ev.stop_price, 3),
+                reason=ev.reason,
+                score=round(ev.score, 4),
+                volume_ratio=round(ev.volume_ratio, 2),
+            )
+            for ev in sorted(
+                evaluations,
+                key=lambda ev: (_ACTION_PRIORITY[ev.action], -ev.score),
+            )
+        ]
+
+        # 回写持仓策略状态（止损、最高价、加仓/减仓标记）
+        for sym, holding in holdings.items():
+            pos = positions.get(sym)
+            if pos is not None:
+                self._sync_holding(holding, pos)
+        self._portfolio_mgr.save(list(holdings.values()))
 
         report = DailySignalReport(
-            date=today,
+            date=date.today().isoformat(),
+            data_date=self._data_date,
             market_regime=regime,
-            suggested_position_pct=position_pct,
-            buy_signals=buy_signals,
-            sell_signals=sell_signals,
-            holdings_status=holding_statuses,
+            position_cap=cap,
+            capital=cfg.capital,
+            equity=equity,
+            actions=actions,
+        )
+        self._save_report(report)
+        return report
+
+    # ── 数据 ──
+
+    def _load_frames(self) -> dict[str, pd.DataFrame]:
+        frames: dict[str, pd.DataFrame] = {}
+        for sym in (*self._config.symbols, self._config.index_symbol):
+            path = self._data_dir / f"{sym}_day.parquet"
+            if not path.exists():
+                raise FileNotFoundError(f"缺少数据：{path}，请先运行 qs download 下载日线数据")
+            frames[sym] = self._analyzer.prepare(load_adjusted_frame(path))
+        return frames
+
+    @staticmethod
+    def _detect_regime(index_df: pd.DataFrame) -> str:
+        result = detect_regime(index_df["close"])
+        return result.regime.value
+
+    # ── 规则与仓位 ──
+
+    def _resolve_action(
+        self,
+        action: str,
+        position: TrendPosition | None,
+        equity: float,
+        close: float,
+        stop_distance: float,
+    ) -> tuple[str, int]:
+        """把分析器动作转换为可执行动作与数量。"""
+        if action == ACTION_ENTRY:
+            return action, self._analyzer.size_entry(equity, close, stop_distance)
+        if position is None:
+            return ACTION_NONE, 0
+        if action == ACTION_EXIT:
+            return action, position.quantity
+        if action == ACTION_REDUCE:
+            qty = (position.quantity // 2 // _HUNDRED) * _HUNDRED
+            return action, qty if qty >= _HUNDRED else position.quantity
+        if action == ACTION_ADD:
+            return action, self._analyzer.size_add(equity, close, position)
+        return ACTION_HOLD, 0
+
+    def _apply_portfolio_limits(
+        self,
+        evaluations: list[_Evaluation],
+        holdings: dict[str, Holding],
+        equity: float,
+        cap: float,
+        exposure: float,
+        regime: str,
+    ) -> None:
+        """建仓候选按强度排序，受持仓数与总仓位上限约束。"""
+        cfg = self._config
+        slots = cfg.max_positions - len(holdings)
+        cap_value = equity * cap
+
+        for ev in evaluations:
+            if ev.action == ACTION_ENTRY and ev.quantity < _HUNDRED:
+                ev.action = ACTION_NONE
+                ev.reason = "资金不足：按 0.5% 风险预算买不起一手，跳过"
+
+        entry_evals = sorted(
+            (ev for ev in evaluations if ev.action == ACTION_ENTRY),
+            key=lambda ev: (ev.score, ev.volume_ratio),
+            reverse=True,
+        )
+        for ev in entry_evals:
+            value = ev.quantity * ev.close
+            if slots <= 0:
+                ev.action = ACTION_NONE
+                ev.reason = f"组合已满仓（最多 {cfg.max_positions} 只），暂不建仓"
+                continue
+            if exposure + value > cap_value:
+                ev.action = ACTION_NONE
+                ev.reason = f"总仓位将超过 {cap:.0%} 上限，暂不建仓"
+                continue
+            slots -= 1
+            exposure += value
+
+        for ev in evaluations:
+            if ev.action == ACTION_NONE and not ev.reason:
+                ev.reason = self._no_signal_reason(regime)
+
+    @staticmethod
+    def _no_signal_reason(regime: str) -> str:
+        if regime == "bearish":
+            return "大盘熊市，只管理持仓、不建新仓"
+        return "未满足右侧突破条件（趋势/突破/量能），继续等待"
+
+    def _build_position(self, holding: Holding, df: pd.DataFrame) -> TrendPosition:
+        """从持仓记录恢复策略状态；缺失时用数据补齐。"""
+        stop_distance = holding.initial_stop_distance
+        if stop_distance <= 0:
+            stop_distance = self._estimate_stop_distance(holding, df)
+        stop_price = holding.stop_price
+        if stop_price <= 0:
+            stop_price = holding.entry_price - stop_distance
+        return TrendPosition(
+            entry_price=holding.entry_price,
+            entry_date=holding.entry_date,
+            quantity=holding.quantity,
+            initial_quantity=holding.initial_quantity or holding.quantity,
+            initial_stop_distance=stop_distance,
+            stop_price=stop_price,
+            avg_cost=holding.avg_cost or holding.entry_price,
+            highest_high=holding.highest_high or holding.entry_price,
+            added=holding.added,
+            reduced=holding.reduced,
+            below_ma20_count=holding.below_ma20_count,
         )
 
-        # Step 5: 保存 JSON
-        self._save_report(report)
+    def _estimate_stop_distance(self, holding: Holding, df: pd.DataFrame) -> float:
+        """按买入日 ATR 估算初始止损距离；找不到买入日用最新 ATR。"""
+        dates = pd.to_datetime(df["date"])
+        matches = df.index[dates == pd.Timestamp(holding.entry_date)]
+        row = df.loc[matches[0]] if len(matches) else df.iloc[-1]
+        atr = row["atr"]
+        if pd.isna(atr):
+            return holding.entry_price * 0.10
+        return self._analyzer.stop_distance(holding.entry_price, float(atr))
 
-        return report
+    @staticmethod
+    def _sync_holding(holding: Holding, position: TrendPosition) -> None:
+        holding.initial_quantity = position.initial_quantity
+        holding.initial_stop_distance = position.initial_stop_distance
+        holding.stop_price = position.stop_price
+        holding.avg_cost = position.avg_cost
+        holding.highest_high = position.highest_high
+        holding.added = position.added
+        holding.reduced = position.reduced
+        holding.below_ma20_count = position.below_ma20_count
+
+    # ── 配置与输出 ──
 
     def _load_config(self) -> SignalConfig:
         """加载配置文件，不存在则自动创建默认配置。"""
@@ -116,306 +344,32 @@ class SignalService:
         )
         return cfg
 
-    def _detect_market_regime(self) -> tuple[str, str]:
-        """拉取大盘数据并判断市场状态。
-
-        Returns:
-            (regime_value, display_text) — 如 ("ranging", "震荡")
-        """
-        from qs.market.market_regime import detect_regime
-
-        df = self._fetch_index_data(self._config.index_code)
-        if df is None or len(df) < 120:
-            return "ranging", "震荡（数据不足）"
-
-        result = detect_regime(df["close"])
-        regime = result.regime.value
-        cn_map = {"bullish": "牛市", "bearish": "熊市", "ranging": "震荡"}
-        display = cn_map.get(regime, regime)
-        return regime, display
-
-    def _fetch_index_data(self, index_code: str) -> pd.DataFrame | None:
-        """从 BaoStock 拉取指数日线数据。"""
-        try:
-            import baostock as bs  # type: ignore[import-untyped]
-
-            bs.login()
-            try:
-                rs = bs.query_history_k_data_plus(
-                    index_code,
-                    "date,close,high,low",
-                    start_date="2024-01-01",
-                    end_date="2099-12-31",
-                    frequency="d",
-                )
-                rows: list[list[str]] = []
-                while rs.error_code == "0" and rs.next():
-                    rows.append(rs.get_row_data())
-            finally:
-                bs.logout()
-
-            if not rows:
-                return None
-
-            df = pd.DataFrame(rows, columns=["date", "close", "high", "low"])
-            for col in ("close", "high", "low"):
-                df[col] = pd.to_numeric(df[col], errors="coerce")
-            df = df.dropna(subset=["close"])
-            return df
-        except Exception:
-            return None
-
-    def _check_holdings(
-        self, holdings: list[Holding]
-    ) -> tuple[list[SellSignal], list[HoldingStatus]]:
-        """逐只检查持仓止损止盈。"""
-        if not holdings:
-            return [], []
-
-        stop_cfg = StopLossConfig(
-            stop_loss_pct=self._config.stop_loss_pct,
-            take_profit_pct=self._config.take_profit_pct,
-            trailing_stop_pct=self._config.trailing_stop_pct,
-            use_trailing=True,
-        )
-        manager = StopLossManager(stop_cfg)
-
-        sells: list[SellSignal] = []
-        statuses: list[HoldingStatus] = []
-
-        for h in holdings:
-            current_price = self._get_latest_price(h.symbol)
-            if current_price is None:
-                continue
-
-            # 注册买入信息
-            sym = Symbol(h.symbol)
-            manager.on_buy(sym, h.entry_price, h.quantity)
-            trigger = manager.check(sym, current_price, current_price)
-            stop_price = manager.stop_price(sym)
-            stop_price_val = stop_price if stop_price is not None else 0.0
-
-            pnl_pct = (current_price - h.entry_price) / h.entry_price if h.entry_price > 0 else 0.0
-
-            if trigger:
-                sells.append(
-                    SellSignal(
-                        symbol=h.symbol,
-                        name=self._symbol_name(h.symbol),
-                        reason=trigger,
-                        quantity=h.quantity,
-                        current_price=current_price,
-                        entry_price=h.entry_price,
-                        pnl_pct=pnl_pct,
-                    )
-                )
-            else:
-                # 判断状态：接近止损线 → warning
-                status = self._holding_status(current_price, stop_price_val)
-                statuses.append(
-                    HoldingStatus(
-                        symbol=h.symbol,
-                        name=self._symbol_name(h.symbol),
-                        entry_price=h.entry_price,
-                        current_price=current_price,
-                        pnl_pct=pnl_pct,
-                        stop_loss_price=stop_price_val,
-                        status=status,
-                    )
-                )
-            manager.on_sell(sym)
-
-        return sells, statuses
-
-    def _ml_stock_picking(self, holdings: list[Holding], position_pct: float) -> list[BuySignal]:
-        """用 ML 模型对全市场打分，选出 Top-N 买入建议。
-
-        无因子数据或无模型时降级为空列表（不报错）。
-        """
-        try:
-            return self._do_ml_pick(holdings, position_pct)
-        except Exception:
-            return []
-
-    def _do_ml_pick(self, holdings: list[Holding], position_pct: float) -> list[BuySignal]:
-        """执行 ML 选股（内部方法，异常由外层捕获）。"""
-        from qs.factor.pipeline import FactorPipeline
-        from qs.factor.store import FactorStore
-        from qs.ml.cross_sectional_trainer import CrossSectionalTrainer
-        from qs.ml.types import MLConfig, ModelType
-        from qs.storage.paths import StoragePath
-
-        paths = StoragePath()
-        store = FactorStore(paths.factors_dir)
-        pipeline = FactorPipeline(store)
-
-        # 获取股票池
-        holding_symbols = {h.symbol for h in holdings}
-        sym_list = self._load_universe_symbols()
-        if not sym_list:
-            return []
-
-        panel = pipeline.load_panel(sym_list, "day", forward_period=20)
-        if panel.n_rows == 0:
-            return []
-
-        # 训练或评分
-        mt = ModelType.LIGHTGBM if self._config.model_type == "lightgbm" else ModelType.XGBOOST
-        cfg = MLConfig(
-            model_type=mt,
-            feature_columns=panel.factor_names,
-            target_column="forward_return",
-            n_estimators=100,
-            learning_rate=0.05,
-        )
-        trainer = CrossSectionalTrainer(cfg)
-        trainer.train(panel.df)
-
-        scores = trainer.score(panel.df, top_n=self._config.n_stocks)
-
-        buy_signals: list[BuySignal] = []
-        for sc in scores:
-            if sc.symbol in holding_symbols:
-                continue
-            price = self._get_latest_price(sc.symbol)
-            if price is None or price <= 0:
-                continue
-
-            stop_price = price * (1 - self._config.stop_loss_pct)
-            qty = self._calc_quantity(price)
-            if qty <= 0:
-                continue
-
-            buy_signals.append(
-                BuySignal(
-                    symbol=sc.symbol,
-                    name=self._symbol_name(sc.symbol),
-                    score=sc.score,
-                    rank=sc.rank,
-                    reason=f"ML评分排名#{sc.rank}（得分 {sc.score:.2f}）",
-                    suggested_quantity=qty,
-                    suggested_price=price,
-                    stop_loss_price=round(stop_price, 2),
-                    position_pct=self._config.fixed_position_pct,
-                )
-            )
-
-        return buy_signals
-
-    def _load_universe_symbols(self) -> list[str]:
-        """加载股票池成分股代码列表。"""
-        try:
-            from qs.market.universe import HS300, ZZ500
-
-            factory = {"hs300": HS300, "zz500": ZZ500}.get(self._config.universe, HS300)
-            uv = factory()
-            return [str(s) for s in uv.symbols()]
-        except Exception:
-            return []
-
-    def _get_latest_price(self, symbol_str: str) -> float | None:
-        """获取标的最新的收盘价（从本地 Parquet）。"""
-        try:
-            from qs.storage.parquet_store import ParquetStore
-            from qs.storage.paths import StoragePath
-
-            sym = Symbol(symbol_str)
-            paths = StoragePath()
-            store = ParquetStore()
-
-            data_path = paths.adjusted_parquet(sym, "day")
-            if not data_path.exists():
-                data_path = paths.raw_parquet(sym, "day")
-            if not data_path.exists():
-                return None
-
-            df = store.load(data_path)
-            if df.empty:
-                return None
-            # 记录最新数据日期
-            if "date" in df.columns:
-                self._data_date = str(df["date"].iloc[-1])
-            return float(df["close"].iloc[-1])
-        except Exception:
-            return None
-
-    def _calc_quantity(self, price: float) -> int:
-        """根据固定仓位比例计算建议买入数量。"""
-        notional = 100000.0 * self._config.fixed_position_pct  # 假设 10 万本金
-        qty = int(notional / price)
-        return (qty // 100) * 100
-
-    def _symbol_name(self, symbol: str) -> str:
-        """获取标的名称。优先用 akshare 缓存，失败返回代码。"""
-        try:
-            from qs.web.data_pages import _get_stock_name
-
-            name = _get_stock_name(symbol)
-            return name if name else symbol
-        except Exception:
-            return symbol
-
-    @staticmethod
-    def _holding_status(current_price: float, stop_price: float) -> str:
-        """判断持仓安全状态。"""
-        if stop_price <= 0:
-            return "safe"
-        distance = (current_price - stop_price) / stop_price
-        if distance < 0.02:
-            return "danger"
-        if distance < 0.05:
-            return "warning"
-        return "safe"
-
     def _save_report(self, report: DailySignalReport) -> Path:
         """保存信号报告到 JSON 文件。"""
         self._signal_dir.mkdir(parents=True, exist_ok=True)
         path = self._signal_dir / f"{report.date}.json"
-
         data = {
             "date": report.date,
-            "data_date": self._data_date,
+            "data_date": report.data_date,
             "market_regime": report.market_regime,
-            "suggested_position_pct": report.suggested_position_pct,
-            "buy_signals": [
+            "position_cap": report.position_cap,
+            "capital": report.capital,
+            "equity": report.equity,
+            "actions": [
                 {
-                    "symbol": s.symbol,
-                    "name": s.name,
-                    "score": s.score,
-                    "rank": s.rank,
-                    "reason": s.reason,
-                    "suggested_quantity": s.suggested_quantity,
-                    "suggested_price": s.suggested_price,
-                    "stop_loss_price": s.stop_loss_price,
-                    "position_pct": s.position_pct,
+                    "symbol": a.symbol,
+                    "name": a.name,
+                    "state": a.state,
+                    "action": a.action,
+                    "quantity": a.quantity,
+                    "price": a.price,
+                    "stop_price": a.stop_price,
+                    "reason": a.reason,
+                    "score": a.score,
+                    "volume_ratio": a.volume_ratio,
                 }
-                for s in report.buy_signals
-            ],
-            "sell_signals": [
-                {
-                    "symbol": s.symbol,
-                    "name": s.name,
-                    "reason": s.reason,
-                    "quantity": s.quantity,
-                    "current_price": s.current_price,
-                    "entry_price": s.entry_price,
-                    "pnl_pct": round(s.pnl_pct, 4),
-                }
-                for s in report.sell_signals
-            ],
-            "holdings_status": [
-                {
-                    "symbol": s.symbol,
-                    "name": s.name,
-                    "entry_price": s.entry_price,
-                    "current_price": s.current_price,
-                    "pnl_pct": round(s.pnl_pct, 4),
-                    "stop_loss_price": s.stop_loss_price,
-                    "status": s.status,
-                }
-                for s in report.holdings_status
+                for a in report.actions
             ],
         }
-
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return path

@@ -41,8 +41,8 @@ data/
 # 报告输出（不提交）
 data/reports/
 
-# 用户本地持仓/配置（不提交）
-signal/
+# 用户本地持仓/配置（不提交，仅忽略仓库根目录）
+/signal/
 
 # IDE
 .idea/

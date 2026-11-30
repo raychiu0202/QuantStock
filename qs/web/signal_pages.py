@@ -32,7 +32,22 @@ _running = False
 
 _REGIME_CN = {"bullish": "牛市", "bearish": "熊市", "ranging": "震荡"}
 _REGIME_ICON = {"bullish": "↑", "bearish": "↓", "ranging": "→"}
-_STATUS_BADGE = {"safe": "安全", "warning": "注意", "danger": "危险"}
+_ACTION_CN = {
+    "entry": "建仓买入",
+    "add": "加仓",
+    "reduce": "减仓",
+    "exit": "清仓卖出",
+    "hold": "持有",
+    "none": "观望",
+}
+_ACTION_BADGE = {
+    "entry": "status-safe",
+    "add": "status-safe",
+    "reduce": "status-warning",
+    "exit": "status-danger",
+    "hold": "status-hold",
+    "none": "status-none",
+}
 _SIGNAL_DIR = Path("data/signals")
 
 
@@ -80,93 +95,43 @@ def _render_regime_card(data: dict[str, object] | None) -> str:
 </div>"""
 
     regime = str(data.get("market_regime", "ranging"))
-    pos_pct = _f(data, "suggested_position_pct")
+    cap = _f(data, "position_cap", _f(data, "suggested_position_pct"))
     cn = _REGIME_CN.get(regime, regime)
     icon = _REGIME_ICON.get(regime, "?")
     return f"""<div class="card regime-card regime-{regime}">
   <div class="regime-icon">{icon}</div>
   <div class="regime-info">
     <h2>大盘状态：{cn}</h2>
-    <div class="text-muted">建议仓位：{pos_pct:.0%}</div>
+    <div class="text-muted">总仓位上限：{cap:.0%}</div>
   </div>
 </div>"""
 
 
-def _render_buy_table(signals: list[dict[str, object]], name_map: dict[str, str]) -> str:
-    """渲染买入信号表格。"""
-    if not signals:
-        return '<div class="empty-state"><p>暂无买入信号</p></div>'
+def _render_action_table(actions: list[dict[str, object]], name_map: dict[str, str]) -> str:
+    """渲染 12 只标的的每日动作表。"""
+    if not actions:
+        return '<div class="empty-state"><p>暂无信号，点击下方按钮运行分析</p></div>'
     rows = ""
-    for s in signals:
-        score = _f(s, "score")
-        pct = min(max(score, 0), 1.0) * 100
-        sym = str(s.get("symbol", ""))
+    for a in actions:
+        sym = str(a.get("symbol", ""))
         name = name_map.get(sym, "")
         name_cell = f"{name}<br><span class='text-muted'>{sym}</span>" if name else sym
+        code = str(a.get("action", "none"))
+        badge = _ACTION_BADGE.get(code, "status-none")
+        qty = int(_f(a, "quantity"))
+        qty_cell = str(qty) if qty > 0 else "-"
         rows += f"""<tr>
-  <td>{s.get("rank", "-")}</td>
   <td><a href="/?symbol={sym}">{name_cell}</a></td>
-  <td>{s.get("suggested_price", 0):.2f}</td>
-  <td>{s.get("stop_loss_price", 0):.2f}</td>
-  <td><div class="score-bar"><div class="score-fill" style="width:{pct:.0f}%"></div></div></td>
-  <td>{score:.2f}</td>
-  <td>{s.get("suggested_quantity", 0)}</td>
-  <td class="text-sm">{s.get("reason", "")}</td>
+  <td>{a.get("state", "")}</td>
+  <td><span class="status-badge {badge}">{_ACTION_CN.get(code, code)}</span></td>
+  <td>{qty_cell}</td>
+  <td>{_f(a, "price"):.2f}</td>
+  <td>{_f(a, "stop_price"):.2f}</td>
+  <td class="text-sm">{a.get("reason", "")}</td>
 </tr>"""
     return f"""<table><thead><tr>
-  <th>排名</th><th>代码</th><th>建议价</th><th>止损价</th>
-  <th colspan="2">得分</th><th>数量</th><th>理由</th>
-</tr></thead><tbody>{rows}</tbody></table>"""
-
-
-def _render_sell_table(signals: list[dict[str, object]], name_map: dict[str, str]) -> str:
-    """渲染卖出信号表格。"""
-    if not signals:
-        return '<div class="empty-state"><p>暂无卖出信号</p></div>'
-    rows = ""
-    for s in signals:
-        pnl = _f(s, "pnl_pct")
-        cls = "positive" if pnl >= 0 else "negative"
-        sym = str(s.get("symbol", ""))
-        name = name_map.get(sym, "")
-        name_cell = f"{name}<br><span class='text-muted'>{sym}</span>" if name else sym
-        rows += f"""<tr>
-  <td>{name_cell}</td>
-  <td>{_f(s, "current_price"):.2f}</td>
-  <td>{_f(s, "entry_price"):.2f}</td>
-  <td class="{cls}">{pnl:+.1%}</td>
-  <td class="text-sm">{s.get("reason", "")}</td>
-</tr>"""
-    return f"""<table><thead><tr>
-  <th>代码</th><th>当前价</th><th>买入价</th><th>盈亏</th><th>原因</th>
-</tr></thead><tbody>{rows}</tbody></table>"""
-
-
-def _render_holdings_table(statuses: list[dict[str, object]], name_map: dict[str, str]) -> str:
-    """渲染持仓监控表格。"""
-    if not statuses:
-        return '<div class="empty-state"><p>暂无持仓</p></div>'
-    rows = ""
-    for h in statuses:
-        pnl = _f(h, "pnl_pct")
-        cls = "positive" if pnl >= 0 else "negative"
-        status = str(h.get("status", "safe"))
-        badge_cls = f"status-{status}"
-        badge_text = _STATUS_BADGE.get(status, status)
-        sym = str(h.get("symbol", ""))
-        name = name_map.get(sym, "")
-        name_cell = f"{name}<br><span class='text-muted'>{sym}</span>" if name else sym
-        rows += f"""<tr>
-  <td>{name_cell}</td>
-  <td>{_f(h, "entry_price"):.2f}</td>
-  <td>{_f(h, "current_price"):.2f}</td>
-  <td class="{cls}">{pnl:+.1%}</td>
-  <td>{_f(h, "stop_loss_price"):.2f}</td>
-  <td><span class="status-badge {badge_cls}">{badge_text}</span></td>
-</tr>"""
-    return f"""<table><thead><tr>
-  <th>代码</th><th>买入价</th><th>当前价</th><th>盈亏</th>
-  <th>止损线</th><th>状态</th>
+  <th>代码</th><th>状态</th><th>建议</th><th>数量</th>
+  <th>参考价</th><th>止损价</th><th>理由</th>
 </tr></thead><tbody>{rows}</tbody></table>"""
 
 
@@ -217,18 +182,20 @@ def _render_history_table(items: list[dict[str, object]]) -> str:
         dt = str(d.get("date", ""))
         regime = str(d.get("market_regime", ""))
         cn = _REGIME_CN.get(regime, regime)
-        pos = _f(d, "suggested_position_pct")
-        nb = len(d.get("buy_signals", []))  # type: ignore[arg-type]
-        ns = len(d.get("sell_signals", []))  # type: ignore[arg-type]
-        nh = len(d.get("holdings_status", []))  # type: ignore[arg-type]
+        cap = _f(d, "position_cap", _f(d, "suggested_position_pct"))
+        raw_actions = d.get("actions", [])
+        actions: list[dict[str, object]] = raw_actions if isinstance(raw_actions, list) else []
+        nb = sum(1 for a in actions if a.get("action") in ("entry", "add"))
+        ns = sum(1 for a in actions if a.get("action") in ("reduce", "exit"))
+        nh = sum(1 for a in actions if a.get("action") == "hold")
         rows += f"""<tr>
   <td><a href="/signal/history/{dt}">{dt}</a></td>
-  <td>{cn}</td><td>{pos:.0%}</td>
+  <td>{cn}</td><td>{cap:.0%}</td>
   <td>{nb}</td><td>{ns}</td><td>{nh}</td>
 </tr>"""
     return f"""<table><thead><tr>
-  <th>日期</th><th>市场状态</th><th>仓位</th>
-  <th>买入</th><th>卖出</th><th>持仓</th>
+  <th>日期</th><th>市场状态</th><th>仓位上限</th>
+  <th>买入</th><th>卖出</th><th>持有</th>
 </tr></thead><tbody>{rows}</tbody></table>"""
 
 
@@ -241,24 +208,15 @@ def _build_signal_page(
     """构建完整的信号页面 HTML。"""
     regime_card = _render_regime_card(signal_data)
 
-    buys: list[dict[str, object]] = []
-    sells: list[dict[str, object]] = []
-    holdings_status: list[dict[str, object]] = []
+    actions: list[dict[str, object]] = []
     data_date = ""
     if signal_data:
-        buys = signal_data.get("buy_signals", []) or []  # type: ignore[assignment]
-        sells = signal_data.get("sell_signals", []) or []  # type: ignore[assignment]
-        holdings_status = signal_data.get("holdings_status", []) or []  # type: ignore[assignment]
+        raw_actions = signal_data.get("actions", [])
+        actions = raw_actions if isinstance(raw_actions, list) else []
         data_date = str(signal_data.get("data_date", ""))
 
     # 收集所有代码，批量获取中文名
-    all_codes: list[str] = []
-    for s in buys:
-        all_codes.append(str(s.get("symbol", "")))
-    for s in sells:
-        all_codes.append(str(s.get("symbol", "")))
-    for h in holdings_status:
-        all_codes.append(str(h.get("symbol", "")))
+    all_codes: list[str] = [str(a.get("symbol", "")) for a in actions]
     for hh in holdings:
         all_codes.append(getattr(hh, "symbol", ""))
     name_map = _get_stock_names_batch(all_codes)
@@ -271,6 +229,10 @@ def _build_signal_page(
         )
 
     content = f"""{_page_wrap_start("实战信号")}
+<style>
+.status-hold {{ background:#eff6ff; color:#2563eb; }}
+.status-none {{ background:#f3f4f6; color:#6b7280; }}
+</style>
 {regime_card}
 
 <div class="card" style="display:flex;justify-content:space-between;align-items:center">
@@ -281,18 +243,8 @@ def _build_signal_page(
 <div id="run-status"></div>
 
 <div class="card">
-  <div class="section-header"><span class="icon">📈</span><h3>买入信号</h3></div>
-  {_render_buy_table(buys, name_map)}
-</div>
-
-<div class="card">
-  <div class="section-header"><span class="icon">📉</span><h3>卖出信号</h3></div>
-  {_render_sell_table(sells, name_map)}
-</div>
-
-<div class="card">
-  <div class="section-header"><span class="icon">📊</span><h3>持仓监控</h3></div>
-  {_render_holdings_table(holdings_status, name_map)}
+  <div class="section-header"><span class="icon">📈</span><h3>今日操作建议</h3></div>
+  {_render_action_table(actions, name_map)}
 </div>
 
 {_render_portfolio_section(holdings, name_map)}
@@ -305,10 +257,10 @@ def _build_signal_page(
 <div class="page-help">
   <h4>使用说明</h4>
   <ol>
-    <li>在「持仓管理」中添加你的当前持仓（买入价、数量、日期）</li>
-    <li>点击「运行信号分析」生成今日操作建议</li>
-    <li>系统会自动检查止损止盈、用 ML 模型推荐新买入标的</li>
-    <li>无 ML 模型时降级为纯持仓监控模式</li>
+    <li>收盘后点击「运行信号分析」，按表格建议在次日开盘操作</li>
+    <li>买入/加仓/减仓/清仓后，在「持仓管理」中同步真实持仓</li>
+    <li>建仓最多 5 只，单笔风险 0.5%，止损价以表格为准</li>
+    <li>熊市只管理持仓、不建新仓；无信号时耐心等待</li>
   </ol>
 </div>
 

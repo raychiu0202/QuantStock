@@ -1,214 +1,200 @@
-"""SignalService 核心逻辑测试。"""
+"""SignalService 每日信号测试。"""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from unittest.mock import MagicMock, patch
 
+import pandas as pd
 import pytest
 
+from qs.signal.portfolio import PortfolioManager
 from qs.signal.service import SignalService
-from qs.signal.types import DailySignalReport
+from qs.signal.types import DailySignalReport, Holding
+
+_ROWS = 140
+_START = "2023-01-02"
 
 
-@pytest.fixture
-def tmp_dirs(tmp_path: Path) -> tuple[Path, Path, Path]:
-    """创建临时目录结构。"""
-    config_path = tmp_path / "signal" / "config.json"
-    portfolio_dir = tmp_path / "signal"
-    signal_dir = tmp_path / "data" / "signals"
-    portfolio_dir.mkdir(parents=True)
-    return config_path, portfolio_dir, signal_dir
-
-
-@pytest.fixture
-def svc(tmp_dirs: tuple[Path, Path, Path]) -> SignalService:
-    """创建测试用 SignalService。"""
-    config_path, portfolio_dir, signal_dir = tmp_dirs
-    return SignalService(
-        config_path=config_path,
-        portfolio_dir=portfolio_dir,
-        signal_dir=signal_dir,
+def _frame(closes: list[float], volume: list[float]) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "date": pd.date_range(_START, periods=_ROWS, freq="B"),
+            "open": closes,
+            "high": [c * 1.01 for c in closes],
+            "low": [c * 0.99 for c in closes],
+            "close": closes,
+            "volume": volume,
+            "adjust_factor": [1.0] * _ROWS,
+        }
     )
 
 
-class TestSignalServiceConfig:
-    def test_creates_default_config(self, tmp_dirs: tuple[Path, Path, Path]) -> None:
-        config_path, portfolio_dir, signal_dir = tmp_dirs
-        assert not config_path.exists()
-        SignalService(config_path, portfolio_dir, signal_dir)
-        assert config_path.exists()
+def _breakout_frame() -> pd.DataFrame:
+    """缓涨后最后一根放量突破。"""
+    closes: list[float] = []
+    price = 10.0
+    for i in range(_ROWS):
+        price *= 1.06 if i == _ROWS - 1 else 1.003
+        closes.append(price)
+    volume = [1_000_000.0] * _ROWS
+    volume[-1] = 3_000_000.0
+    return _frame(closes, volume)
+
+
+def _falling_frame() -> pd.DataFrame:
+    """持续下跌，用于触发持仓清仓。"""
+    closes: list[float] = []
+    price = 30.0
+    for _ in range(_ROWS):
+        price *= 0.99
+        closes.append(price)
+    return _frame(closes, [1_000_000.0] * _ROWS)
+
+
+def _index_frame(rising: bool = True) -> pd.DataFrame:
+    factor = 1.002 if rising else 0.995
+    closes = [3000.0 * (factor**i) for i in range(_ROWS)]
+    return _frame(closes, [1e8] * _ROWS)
+
+
+def _setup(
+    tmp_path: Path,
+    frames: dict[str, pd.DataFrame],
+    max_positions: int = 5,
+    rising_index: bool = True,
+) -> tuple[SignalService, Path]:
+    data_dir = tmp_path / "raw"
+    data_dir.mkdir()
+    _index_frame(rising_index).to_parquet(data_dir / "IDX_day.parquet")
+    for sym, frame in frames.items():
+        frame.to_parquet(data_dir / f"{sym}_day.parquet")
+
+    config_dir = tmp_path / "signal"
+    config_dir.mkdir()
+    config_path = config_dir / "config.json"
+    config_path.write_text(
+        json.dumps(
+            {
+                "symbols": list(frames),
+                "capital": 100_000.0,
+                "risk_per_trade": 0.005,
+                "max_positions": max_positions,
+                "index_symbol": "IDX",
+                "data_dir": str(data_dir),
+            }
+        ),
+        encoding="utf-8",
+    )
+    svc = SignalService(
+        config_path=config_path,
+        portfolio_dir=config_dir,
+        signal_dir=tmp_path / "signals",
+        data_dir=data_dir,
+    )
+    return svc, config_dir
+
+
+class TestConfig:
+    def test_creates_default_config(self, tmp_path: Path) -> None:
+        config_path = tmp_path / "signal" / "config.json"
+        SignalService(config_path=config_path)
         data = json.loads(config_path.read_text(encoding="utf-8"))
-        assert data["universe"] == "hs300"
-        assert data["n_stocks"] == 5
+        assert data["capital"] == 100_000.0
+        assert len(data["symbols"]) == 12
 
-    def test_loads_existing_config(self, tmp_dirs: tuple[Path, Path, Path]) -> None:
-        config_path, portfolio_dir, signal_dir = tmp_dirs
-        config_path.write_text(json.dumps({"universe": "zz500", "n_stocks": 10}), encoding="utf-8")
-        svc = SignalService(config_path, portfolio_dir, signal_dir)
-        assert svc.config.universe == "zz500"
-        assert svc.config.n_stocks == 10
-
-    def test_corrupted_config_uses_defaults(self, tmp_dirs: tuple[Path, Path, Path]) -> None:
-        config_path, portfolio_dir, signal_dir = tmp_dirs
-        config_path.write_text("not json", encoding="utf-8")
-        svc = SignalService(config_path, portfolio_dir, signal_dir)
-        assert svc.config.universe == "hs300"
+    def test_loads_existing_config(self, tmp_path: Path) -> None:
+        config_path = tmp_path / "signal" / "config.json"
+        config_path.parent.mkdir(parents=True)
+        config_path.write_text(json.dumps({"capital": 50000, "max_positions": 3}), encoding="utf-8")
+        svc = SignalService(config_path=config_path)
+        assert svc.config.capital == 50_000.0
+        assert svc.config.max_positions == 3
 
 
-class TestSignalServiceDaily:
-    @patch.object(SignalService, "_fetch_index_data")
-    @patch.object(SignalService, "_get_latest_price")
-    @patch.object(SignalService, "_ml_stock_picking")
-    def test_empty_portfolio(
-        self,
-        mock_ml: MagicMock,
-        mock_price: MagicMock,
-        mock_index: MagicMock,
-        svc: SignalService,
-    ) -> None:
-        """空仓模式：无持仓，ML 选股也降级 → 空报告。"""
-        mock_index.return_value = None  # 无法拉取大盘数据 → ranging
-        mock_ml.return_value = []
-
+class TestDaily:
+    def test_breakout_generates_entry(self, tmp_path: Path) -> None:
+        svc, _ = _setup(tmp_path, {"AAA": _breakout_frame()})
         report = svc.daily()
+
         assert isinstance(report, DailySignalReport)
-        assert report.market_regime == "ranging"
-        assert len(report.sell_signals) == 0
-        assert len(report.holdings_status) == 0
+        assert report.market_regime == "bullish"
+        assert len(report.actions) == 1
+        action = report.actions[0]
+        assert action.symbol == "AAA"
+        assert action.state == "空仓"
+        assert action.action == "entry"
+        assert action.quantity >= 100
+        assert action.quantity % 100 == 0
+        assert action.stop_price < action.price
 
-    @patch.object(SignalService, "_fetch_index_data")
-    @patch.object(SignalService, "_get_latest_price")
-    @patch.object(SignalService, "_ml_stock_picking")
-    def test_with_holdings_safe(
-        self,
-        mock_ml: MagicMock,
-        mock_price: MagicMock,
-        mock_index: MagicMock,
-        svc: SignalService,
-        tmp_dirs: tuple[Path, Path, Path],
-    ) -> None:
-        """有持仓，价格在安全区。"""
-        _, portfolio_dir, _ = tmp_dirs
-        from qs.signal.portfolio import PortfolioManager
+    def test_bearish_blocks_entry(self, tmp_path: Path) -> None:
+        svc, _ = _setup(tmp_path, {"AAA": _breakout_frame()}, rising_index=False)
+        report = svc.daily()
 
-        mgr = PortfolioManager(portfolio_dir)
-        mgr.add("600519", 100.0, 100, "2026-01-01")
+        assert report.market_regime == "bearish"
+        assert report.actions[0].action == "none"
+        assert "熊市" in report.actions[0].reason
 
-        mock_index.return_value = None  # ranging
-        mock_price.return_value = 110.0  # 盈利 10%
-        mock_ml.return_value = []
+    def test_holding_stop_triggers_exit(self, tmp_path: Path) -> None:
+        svc, config_dir = _setup(tmp_path, {"AAA": _falling_frame()})
+        PortfolioManager(config_dir).save(
+            [
+                Holding(
+                    symbol="AAA",
+                    entry_price=10.0,
+                    quantity=1000,
+                    entry_date="2023-02-01",
+                    initial_quantity=1000,
+                    initial_stop_distance=1.0,
+                    stop_price=9.0,
+                    avg_cost=10.0,
+                    highest_high=10.5,
+                )
+            ]
+        )
 
         report = svc.daily()
-        assert len(report.holdings_status) == 1
-        assert report.holdings_status[0].status == "safe"
-        assert report.holdings_status[0].pnl_pct > 0
+        action = report.actions[0]
+        assert action.state == "持有"
+        assert action.action == "exit"
+        assert action.quantity == 1000
 
-    @patch.object(SignalService, "_fetch_index_data")
-    @patch.object(SignalService, "_get_latest_price")
-    @patch.object(SignalService, "_ml_stock_picking")
-    def test_stop_loss_triggered(
-        self,
-        mock_ml: MagicMock,
-        mock_price: MagicMock,
-        mock_index: MagicMock,
-        svc: SignalService,
-        tmp_dirs: tuple[Path, Path, Path],
-    ) -> None:
-        """持仓触发止损。"""
-        _, portfolio_dir, _ = tmp_dirs
-        from qs.signal.portfolio import PortfolioManager
+        saved = PortfolioManager(config_dir).load()[0]
+        assert saved.quantity == 1000
+        assert saved.stop_price == 9.0
 
-        mgr = PortfolioManager(portfolio_dir)
-        mgr.add("600519", 100.0, 100, "2026-01-01")
-
-        mock_index.return_value = None
-        mock_price.return_value = 90.0  # 亏损 10% > 5% 止损
-        mock_ml.return_value = []
-
+    def test_max_positions_limits_entries(self, tmp_path: Path) -> None:
+        svc, _ = _setup(
+            tmp_path,
+            {"AAA": _breakout_frame(), "BBB": _breakout_frame()},
+            max_positions=1,
+        )
         report = svc.daily()
-        assert len(report.sell_signals) == 1
-        assert report.sell_signals[0].symbol == "600519"
-        assert report.sell_signals[0].pnl_pct < 0
 
-    @patch.object(SignalService, "_fetch_index_data")
-    @patch.object(SignalService, "_get_latest_price")
-    def test_bearish_no_buy(
-        self,
-        mock_price: MagicMock,
-        mock_index: MagicMock,
-        svc: SignalService,
-    ) -> None:
-        """熊市不推荐买入。"""
-        # 构造足够长的下跌数据
-        import pandas as pd
+        entries = [a for a in report.actions if a.action == "entry"]
+        assert len(entries) == 1
+        blocked = [a for a in report.actions if a.action == "none"]
+        assert any("满仓" in a.reason for a in blocked)
 
-        closes = pd.Series([100.0 - i * 0.5 for i in range(200)])
-        mock_index.return_value = pd.DataFrame({"close": closes})
-        mock_price.return_value = 90.0
-
+    def test_index_symbol_not_traded(self, tmp_path: Path) -> None:
+        svc, _ = _setup(tmp_path, {"AAA": _breakout_frame()})
         report = svc.daily()
-        assert report.market_regime in ("bearish", "bullish", "ranging")
-        # 如果确实是熊市，买入信号应该为空
-        if report.market_regime == "bearish":
-            assert len(report.buy_signals) == 0
+        assert all(a.symbol != "IDX" for a in report.actions)
 
-    @patch.object(SignalService, "_fetch_index_data")
-    @patch.object(SignalService, "_get_latest_price")
-    @patch.object(SignalService, "_ml_stock_picking")
-    def test_saves_json(
-        self,
-        mock_ml: MagicMock,
-        mock_price: MagicMock,
-        mock_index: MagicMock,
-        svc: SignalService,
-        tmp_dirs: tuple[Path, Path, Path],
-    ) -> None:
-        """报告正确保存为 JSON。"""
-        _, _, signal_dir = tmp_dirs
-        mock_index.return_value = None
-        mock_ml.return_value = []
-
+    def test_saves_json_report(self, tmp_path: Path) -> None:
+        svc, _ = _setup(tmp_path, {"AAA": _breakout_frame()})
         report = svc.daily()
-        json_path = signal_dir / f"{report.date}.json"
-        assert json_path.exists()
 
-        data = json.loads(json_path.read_text(encoding="utf-8"))
-        assert data["date"] == report.date
-        assert "buy_signals" in data
-        assert "sell_signals" in data
-        assert "holdings_status" in data
+        path = tmp_path / "signals" / f"{report.date}.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert data["market_regime"] == "bullish"
+        assert data["position_cap"] == pytest.approx(0.8)
+        assert data["actions"][0]["symbol"] == "AAA"
+        assert data["actions"][0]["action"] == "entry"
 
-    @patch.object(SignalService, "_fetch_index_data")
-    @patch.object(SignalService, "_get_latest_price")
-    @patch.object(SignalService, "_do_ml_pick")
-    def test_ml_degradation(
-        self,
-        mock_do_ml: MagicMock,
-        mock_price: MagicMock,
-        mock_index: MagicMock,
-        svc: SignalService,
-    ) -> None:
-        """ML 选股失败时降级为空列表。"""
-        mock_index.return_value = None
-        mock_do_ml.side_effect = Exception("no model")
-
-        report = svc.daily()
-        assert len(report.buy_signals) == 0
-
-
-class TestHoldingStatus:
-    def test_safe(self) -> None:
-        assert SignalService._holding_status(100.0, 80.0) == "safe"
-
-    def test_warning(self) -> None:
-        # 100 vs 97 → distance = 3/97 ≈ 3.1% < 5%
-        assert SignalService._holding_status(100.0, 97.0) == "warning"
-
-    def test_danger(self) -> None:
-        # 100 vs 99 → distance = 1/99 ≈ 1.0% < 2%
-        assert SignalService._holding_status(100.0, 99.0) == "danger"
-
-    def test_zero_stop_price(self) -> None:
-        assert SignalService._holding_status(100.0, 0.0) == "safe"
+    def test_missing_data_raises(self, tmp_path: Path) -> None:
+        svc, _ = _setup(tmp_path, {"AAA": _breakout_frame()})
+        (tmp_path / "raw" / "AAA_day.parquet").unlink()
+        with pytest.raises(FileNotFoundError, match="缺少数据"):
+            svc.daily()

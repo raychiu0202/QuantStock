@@ -8,65 +8,48 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from qs.strategy.builtin.trend_follow import DEFAULT_UNIVERSE
+
 __all__ = [
-    "BuySignal",
-    "SellSignal",
+    "SymbolAction",
     "Holding",
-    "HoldingStatus",
     "DailySignalReport",
     "SignalConfig",
 ]
 
 
-@dataclass(frozen=True)
+@dataclass
 class Holding:
-    """用户持仓记录。"""
+    """用户持仓记录（含策略状态，随每日信号更新）。"""
 
     symbol: str
     entry_price: float
     quantity: int
     entry_date: str
+    initial_quantity: int = 0
+    initial_stop_distance: float = 0.0
+    stop_price: float = 0.0
+    avg_cost: float = 0.0
+    highest_high: float = 0.0
+    added: bool = False
+    reduced: bool = False
+    below_ma20_count: int = 0
 
 
 @dataclass(frozen=True)
-class BuySignal:
-    """买入信号。"""
+class SymbolAction:
+    """单只标的的每日动作建议。"""
 
     symbol: str
     name: str
-    score: float
-    rank: int
-    reason: str
-    suggested_quantity: int
-    suggested_price: float
-    stop_loss_price: float
-    position_pct: float
-
-
-@dataclass(frozen=True)
-class SellSignal:
-    """卖出信号。"""
-
-    symbol: str
-    name: str
-    reason: str
+    state: str  # 空仓 / 持有
+    action: str  # entry / add / reduce / exit / hold / none
     quantity: int
-    current_price: float
-    entry_price: float
-    pnl_pct: float
-
-
-@dataclass(frozen=True)
-class HoldingStatus:
-    """持仓监控状态。"""
-
-    symbol: str
-    name: str
-    entry_price: float
-    current_price: float
-    pnl_pct: float
-    stop_loss_price: float
-    status: str  # "safe" / "warning" / "danger"
+    price: float
+    stop_price: float
+    reason: str
+    score: float = 0.0
+    volume_ratio: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -74,66 +57,52 @@ class DailySignalReport:
     """每日信号报告。"""
 
     date: str
+    data_date: str
     market_regime: str
-    suggested_position_pct: float
-    buy_signals: list[BuySignal]
-    sell_signals: list[SellSignal]
-    holdings_status: list[HoldingStatus]
+    position_cap: float
+    capital: float
+    equity: float
+    actions: list[SymbolAction]
 
 
 @dataclass
 class SignalConfig:
     """信号服务配置。"""
 
-    universe: str = "hs300"
-    n_stocks: int = 5
-    stop_loss_pct: float = 0.05
-    trailing_stop_pct: float = 0.03
-    take_profit_pct: float = 0.15
-    position_sizing_method: str = "fixed_pct"
-    fixed_position_pct: float = 0.15
-    total_position_limit: float = 0.8
-    model_type: str = "lightgbm"
-    index_code: str = "000300"
+    symbols: tuple[str, ...] = DEFAULT_UNIVERSE
+    capital: float = 100_000.0
+    risk_per_trade: float = 0.005
+    max_positions: int = 5
+    index_symbol: str = "510300"
+    data_dir: str = "data/raw"
 
     def to_dict(self) -> dict[str, object]:
         """序列化为 JSON 字典。"""
         return {
-            "universe": self.universe,
-            "n_stocks": self.n_stocks,
-            "stop_loss_pct": self.stop_loss_pct,
-            "trailing_stop_pct": self.trailing_stop_pct,
-            "take_profit_pct": self.take_profit_pct,
-            "position_sizing_method": self.position_sizing_method,
-            "fixed_position_pct": self.fixed_position_pct,
-            "total_position_limit": self.total_position_limit,
-            "model_type": self.model_type,
-            "index_code": self.index_code,
+            "symbols": list(self.symbols),
+            "capital": self.capital,
+            "risk_per_trade": self.risk_per_trade,
+            "max_positions": self.max_positions,
+            "index_symbol": self.index_symbol,
+            "data_dir": self.data_dir,
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> SignalConfig:
-        """从 JSON 字典反序列化。"""
+        """从 JSON 字典反序列化；未知字段忽略，缺失字段用默认值。"""
         known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
 
-        def _str(key: str, default: str) -> str:
-            return str(known.get(key, default))
-
-        def _int(key: str, default: int) -> int:
-            return int(known.get(key, default))  # type: ignore[call-overload]
-
-        def _float(key: str, default: float) -> float:
-            return float(known.get(key, default))  # type: ignore[arg-type]
-
+        raw_symbols = known.get("symbols")
+        symbols = (
+            tuple(str(s) for s in raw_symbols)
+            if isinstance(raw_symbols, list) and raw_symbols
+            else DEFAULT_UNIVERSE
+        )
         return cls(
-            universe=_str("universe", "hs300"),
-            n_stocks=_int("n_stocks", 5),
-            stop_loss_pct=_float("stop_loss_pct", 0.05),
-            trailing_stop_pct=_float("trailing_stop_pct", 0.03),
-            take_profit_pct=_float("take_profit_pct", 0.15),
-            position_sizing_method=_str("position_sizing_method", "fixed_pct"),
-            fixed_position_pct=_float("fixed_position_pct", 0.15),
-            total_position_limit=_float("total_position_limit", 0.8),
-            model_type=_str("model_type", "lightgbm"),
-            index_code=_str("index_code", "000300"),
+            symbols=symbols,
+            capital=float(known.get("capital", 100_000.0)),  # type: ignore[arg-type]
+            risk_per_trade=float(known.get("risk_per_trade", 0.005)),  # type: ignore[arg-type]
+            max_positions=int(known.get("max_positions", 5)),  # type: ignore[call-overload]
+            index_symbol=str(known.get("index_symbol", "510300")),
+            data_dir=str(known.get("data_dir", "data/raw")),
         )

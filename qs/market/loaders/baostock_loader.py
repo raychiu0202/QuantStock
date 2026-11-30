@@ -44,8 +44,12 @@ _FREQ_MAP: dict[Timeframe, str] = {
 
 # 6 位代码 → baostock 代码（sz.000001 / sh.600000）
 def _to_baostock_code(symbol: str) -> str:
-    """将 6 位股票代码转为 baostock 格式。"""
-    if symbol.startswith(("6", "9")):
+    """将 6 位股票/ETF 代码转为 baostock 格式。
+
+    沪市：6 开头股票、9 开头 B 股、5 开头 ETF（51/52/56/58/59）。
+    深市：0/3 开头股票、15/16/18 开头 ETF。
+    """
+    if symbol.startswith(("6", "9", "5")):
         return f"sh.{symbol}"
     return f"sz.{symbol}"
 
@@ -138,8 +142,14 @@ class BaoStockDataLoader:
         if raw_df.empty:
             return raw_df
 
-        # 计算复权因子 = 后复权价 / 原始价
-        raw_df["adjust_factor"] = hfq_df["close"] / raw_df["close"]
+        # 计算复权因子 = 后复权价 / 原始价（按日期对齐，避免停牌行错位）
+        hfq_close = hfq_df.set_index("date")["close"]
+        raw_df = raw_df.copy()
+        raw_df["adjust_factor"] = raw_df["date"].map(hfq_close) / raw_df["close"]
+
+        # 剔除停牌/无成交/复权因子缺失的行（DEC-019：停牌跳过该 Bar）
+        raw_df = raw_df.dropna(subset=["open", "high", "low", "close", "volume", "adjust_factor"])
+        raw_df = raw_df[raw_df["volume"] > 0].reset_index(drop=True)
 
         return raw_df
 

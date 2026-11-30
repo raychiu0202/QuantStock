@@ -79,6 +79,17 @@ class TestToBostockCode:
         """3 开头（创业板）转为 sz. 格式。"""
         assert _to_baostock_code("300750") == "sz.300750"
 
+    def test_shanghai_etf(self) -> None:
+        """5 开头 ETF（51/56/58）转为 sh. 格式。"""
+        assert _to_baostock_code("510300") == "sh.510300"
+        assert _to_baostock_code("561100") == "sh.561100"
+        assert _to_baostock_code("518880") == "sh.518880"
+
+    def test_shenzhen_etf(self) -> None:
+        """15/16 开头 ETF 转为 sz. 格式。"""
+        assert _to_baostock_code("159740") == "sz.159740"
+        assert _to_baostock_code("159869") == "sz.159869"
+
 
 class TestDownload:
     @patch("qs.market.loaders.baostock_loader._query_k_data")
@@ -113,6 +124,26 @@ class TestDownload:
         factors = result["adjust_factor"].tolist()
         assert abs(factors[0] - 10.71 / 10.2) < 0.01
         assert abs(factors[1] - 11.13 / 10.6) < 0.01
+
+    @patch("qs.market.loaders.baostock_loader._query_k_data")
+    @patch("qs.market.loaders.baostock_loader.bs")
+    def test_drops_suspended_rows(
+        self,
+        mock_bs: MagicMock,
+        mock_query: MagicMock,
+        loader: BaoStockDataLoader,
+    ) -> None:
+        """停牌（volume 为空或 0）的行被剔除。"""
+        raw = _raw_df()
+        hfq = _hfq_df()
+        raw.loc[1, "volume"] = None
+        raw.loc[2, "volume"] = 0.0
+        mock_query.side_effect = [raw, hfq]
+
+        result = loader.download("000001", Timeframe.DAY, "20240102", "20240104")
+
+        assert len(result) == 1
+        assert result["volume"].iloc[0] > 0
 
     @patch("qs.market.loaders.baostock_loader._query_k_data")
     @patch("qs.market.loaders.baostock_loader.bs")
@@ -223,7 +254,7 @@ class TestDownloadAndStore:
     ) -> None:
         """校验失败时抛 ValueError。"""
         bad_df = _raw_df().copy()
-        bad_df.loc[0, "close"] = float("nan")
+        bad_df.loc[0, "close"] = -1.0
         mock_query.side_effect = [bad_df, _hfq_df()]
 
         path = tmp_path / "bad.parquet"
