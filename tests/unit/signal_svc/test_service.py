@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from qs.signal.portfolio import PortfolioManager
-from qs.signal.service import SignalService
+from qs.signal.service import SignalService, normalize_symbol
 from qs.signal.types import DailySignalReport, Holding
 
 _ROWS = 140
@@ -69,10 +69,11 @@ def _setup(
     frames: dict[str, pd.DataFrame],
     max_positions: int = 5,
     rising_index: bool = True,
+    index_symbol: str = "IDX",
 ) -> tuple[SignalService, Path]:
     data_dir = tmp_path / "raw"
     data_dir.mkdir()
-    _index_frame(rising_index).to_parquet(data_dir / "IDX_day.parquet")
+    _index_frame(rising_index).to_parquet(data_dir / f"{index_symbol}_day.parquet")
     for sym, frame in frames.items():
         frame.to_parquet(data_dir / f"{sym}_day.parquet")
 
@@ -86,7 +87,7 @@ def _setup(
                 "capital": 100_000.0,
                 "risk_per_trade": 0.005,
                 "max_positions": max_positions,
-                "index_symbol": "IDX",
+                "index_symbol": index_symbol,
                 "data_dir": str(data_dir),
             }
         ),
@@ -204,3 +205,88 @@ class TestDaily:
         (tmp_path / "raw" / "AAA_day.parquet").unlink()
         with pytest.raises(FileNotFoundError, match="缺少数据"):
             svc.daily()
+
+    def test_report_includes_potential(self, tmp_path: Path) -> None:
+        svc, _ = _setup(tmp_path, {"AAA": _breakout_frame()})
+        report = svc.daily()
+        action = report.actions[0]
+        assert 0.0 <= action.potential <= 100.0
+        data = json.loads((tmp_path / "signals" / f"{report.date}.json").read_text())
+        assert "potential" in data["actions"][0]
+
+
+class TestSymbolPool:
+    def test_normalize_symbol(self) -> None:
+        assert normalize_symbol("sh600519") == "600519"
+        assert normalize_symbol("SZ000001") == "000001"
+        assert normalize_symbol("518880") == "518880"
+        assert normalize_symbol("1") == "000001"
+
+    def test_normalize_invalid(self) -> None:
+        with pytest.raises(ValueError):
+            normalize_symbol("abcdef")
+        with pytest.raises(ValueError):
+            normalize_symbol("1234567")
+
+    def test_add_existing_data(self, tmp_path: Path) -> None:
+        svc, config_dir = _setup(tmp_path, {"600519": _breakout_frame()})
+        _breakout_frame().to_parquet(tmp_path / "raw" / "000001_day.parquet")
+        sym = svc.add_symbol("sz000001")
+
+        assert sym == "000001"
+        assert "000001" in svc.config.symbols
+        config = json.loads((config_dir / "config.json").read_text(encoding="utf-8"))
+        assert "000001" in config["symbols"]
+
+    def test_add_duplicate_rejected(self, tmp_path: Path) -> None:
+        svc, _ = _setup(tmp_path, {"600519": _breakout_frame()})
+        with pytest.raises(ValueError, match="已在标的池"):
+            svc.add_symbol("600519")
+
+    def test_add_index_rejected(self, tmp_path: Path) -> None:
+        svc, _ = _setup(tmp_path, {"600519": _breakout_frame()}, index_symbol="510300")
+        with pytest.raises(ValueError, match="大盘基准"):
+            svc.add_symbol("510300")
+
+    def test_add_downloads_missing_data(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        svc, _ = _setup(tmp_path, {"600519": _breakout_frame()})
+        frame = _breakout_frame()
+        data_dir = tmp_path / "raw"
+
+        def fake_ensure(self: SignalService, sym: str) -> None:
+            frame.to_parquet(data_dir / f"{sym}_day.parquet")
+
+        monkeypatch.setattr(SignalService, "_ensure_data", fake_ensure)
+        assert svc.add_symbol("000001") == "000001"
+        assert "000001" in svc.config.symbols
+
+    def test_remove_symbol(self, tmp_path: Path) -> None:
+        svc, config_dir = _setup(
+            tmp_path, {"600519": _breakout_frame(), "000001": _breakout_frame()}
+        )
+        assert svc.remove_symbol("000001") == "000001"
+        assert "000001" not in svc.config.symbols
+        config = json.loads((config_dir / "config.json").read_text(encoding="utf-8"))
+        assert "000001" not in config["symbols"]
+
+    def test_remove_unknown_rejected(self, tmp_path: Path) -> None:
+        svc, _ = _setup(tmp_path, {"600519": _breakout_frame()})
+        with pytest.raises(ValueError, match="不在标的池"):
+            svc.remove_symbol("000001")
+
+    def test_remove_with_holding_rejected(self, tmp_path: Path) -> None:
+        svc, config_dir = _setup(
+            tmp_path, {"600519": _breakout_frame(), "000001": _breakout_frame()}
+        )
+        PortfolioManager(config_dir).save(
+            [Holding(symbol="000001", entry_price=10.0, quantity=100, entry_date="2023-02-01")]
+        )
+        with pytest.raises(ValueError, match="还有持仓"):
+            svc.remove_symbol("000001")
+
+    def test_remove_last_rejected(self, tmp_path: Path) -> None:
+        svc, _ = _setup(tmp_path, {"600519": _breakout_frame()})
+        with pytest.raises(ValueError, match="至少需要保留"):
+            svc.remove_symbol("600519")

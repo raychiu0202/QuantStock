@@ -26,6 +26,7 @@ from qs.market.frames import load_adjusted_frame
 from qs.market.market_regime import detect_regime
 from qs.market.names import get_name
 from qs.signal.portfolio import PortfolioManager
+from qs.signal.scoring import potential_score
 from qs.signal.types import (
     DailySignalReport,
     Holding,
@@ -44,7 +45,7 @@ from qs.strategy.builtin.trend_follow import (
     TrendPosition,
 )
 
-__all__ = ["SignalService"]
+__all__ = ["SignalService", "normalize_symbol"]
 
 _DEFAULT_SIGNAL_DIR = Path("data/signals")
 _DEFAULT_CONFIG_PATH = Path("signal/config.json")
@@ -67,6 +68,16 @@ _ACTION_PRIORITY: dict[str, int] = {
 }
 
 
+def normalize_symbol(symbol: str) -> str:
+    """把用户输入整理成 6 位数字代码；非法输入抛 ValueError。"""
+    raw = symbol.strip().lower()
+    if raw.startswith(("sh", "sz")):
+        raw = raw[2:]
+    if not raw.isdigit() or not 1 <= len(raw) <= 6:
+        raise ValueError("标的代码应为 6 位数字，如 600519 或 518880")
+    return raw.zfill(6)
+
+
 @dataclass
 class _Evaluation:
     """单只标的的评估中间结果。"""
@@ -81,6 +92,7 @@ class _Evaluation:
     reason: str
     score: float
     volume_ratio: float
+    potential: float
 
 
 class SignalService:
@@ -117,8 +129,58 @@ class SignalService:
         return self._analyzer
 
     def load_frames(self) -> dict[str, pd.DataFrame]:
-        """加载并准备好 12 只标的与大盘指数的日线。"""
+        """加载并准备好交易池标的与大盘指数的日线。"""
         return self._load_frames()
+
+    # ── 标的池管理 ──
+
+    def add_symbol(self, symbol: str) -> str:
+        """加入交易池；本地缺数据时自动下载。返回规范化代码。"""
+        sym = normalize_symbol(symbol)
+        if sym in self._config.symbols:
+            raise ValueError(f"{sym} 已在标的池中")
+        if sym == self._config.index_symbol:
+            raise ValueError(f"{sym} 是大盘基准指数，不能加入交易池")
+        self._ensure_data(sym)
+        self._config.symbols = (*self._config.symbols, sym)
+        self._save_config()
+        return sym
+
+    def remove_symbol(self, symbol: str) -> str:
+        """从交易池移除；有持仓或只剩一只时拒绝。返回规范化代码。"""
+        sym = normalize_symbol(symbol)
+        if sym not in self._config.symbols:
+            raise ValueError(f"{sym} 不在标的池中")
+        if any(h.symbol == sym for h in self._portfolio_mgr.load()):
+            raise ValueError(f"{sym} 还有持仓，请先在「持仓管理」移除持仓")
+        remaining = tuple(s for s in self._config.symbols if s != sym)
+        if not remaining:
+            raise ValueError("至少需要保留一只标的")
+        self._config.symbols = remaining
+        self._save_config()
+        return sym
+
+    def _ensure_data(self, sym: str) -> None:
+        """确保本地存在该标的日线；缺失时用 akshare 下载。"""
+        path = self._data_dir / f"{sym}_day.parquet"
+        if path.exists():
+            return
+
+        from qs.market.loaders.akshare_loader import AkshareDataLoader
+        from qs.market.types import Timeframe
+        from qs.storage.parquet_store import ParquetStore
+        from qs.storage.validator import DataValidator
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        loader = AkshareDataLoader(ParquetStore(), DataValidator())
+        start = "20180101"
+        end = date.today().strftime("%Y%m%d")
+        try:
+            loader.download_and_store(sym, Timeframe.DAY, start, end, path)
+        except Exception as exc:
+            raise ValueError(f"下载 {sym} 数据失败：{exc}") from exc
+        if not path.exists():
+            raise ValueError(f"下载 {sym} 数据失败：未生成数据文件，请检查代码是否正确")
 
     def daily(self) -> DailySignalReport:
         """生成每日操作建议并保存。"""
@@ -159,6 +221,7 @@ class SignalService:
                     reason=decision.reason,
                     score=decision.score,
                     volume_ratio=decision.volume_ratio,
+                    potential=potential_score(df, idx, regime),
                 )
             )
 
@@ -179,10 +242,11 @@ class SignalService:
                 reason=ev.reason,
                 score=round(ev.score, 4),
                 volume_ratio=round(ev.volume_ratio, 2),
+                potential=round(ev.potential, 1),
             )
             for ev in sorted(
                 evaluations,
-                key=lambda ev: (_ACTION_PRIORITY[ev.action], -ev.score),
+                key=lambda ev: (_ACTION_PRIORITY[ev.action], -ev.potential, -ev.score),
             )
         ]
 
@@ -256,7 +320,9 @@ class SignalService:
     ) -> None:
         """建仓候选按强度排序，受持仓数与总仓位上限约束。"""
         cfg = self._config
-        slots = cfg.max_positions - len(holdings)
+        # 只统计交易池内的持仓占用名额，池外旧持仓不影响新仓
+        pool_holdings = sum(1 for sym in holdings if sym in cfg.symbols)
+        slots = cfg.max_positions - pool_holdings
         cap_value = equity * cap
 
         for ev in evaluations:
@@ -347,12 +413,17 @@ class SignalService:
                 pass
 
         cfg = SignalConfig()
+        self._config = cfg
+        self._save_config()
+        return cfg
+
+    def _save_config(self) -> None:
+        """把当前配置写回 JSON。"""
         self._config_path.parent.mkdir(parents=True, exist_ok=True)
         self._config_path.write_text(
-            json.dumps(cfg.to_dict(), ensure_ascii=False, indent=2) + "\n",
+            json.dumps(self._config.to_dict(), ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
-        return cfg
 
     def _save_report(self, report: DailySignalReport) -> Path:
         """保存信号报告到 JSON 文件。"""
@@ -377,6 +448,7 @@ class SignalService:
                     "reason": a.reason,
                     "score": a.score,
                     "volume_ratio": a.volume_ratio,
+                    "potential": a.potential,
                 }
                 for a in report.actions
             ],

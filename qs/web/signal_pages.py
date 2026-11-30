@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from qs.signal.detail import SymbolDetail, build_symbol_detail
 from qs.signal.portfolio import PortfolioManager
 from qs.signal.service import SignalService
-from qs.signal.types import Holding
+from qs.signal.types import Holding, SignalConfig
 from qs.web.data_pages import _get_stock_names_batch
 from qs.web.kline import render_kline_svg
 from qs.web.nav import (
@@ -50,6 +51,8 @@ _ACTION_BADGE = {
     "hold": "status-hold",
     "none": "status-none",
 }
+# 排序用：卖出优先，其次买入，持有/观望靠后
+_ACTION_SORT = {"exit": 0, "reduce": 1, "add": 2, "entry": 3, "hold": 4, "none": 5}
 _SIGNAL_DIR = Path("data/signals")
 
 
@@ -115,33 +118,107 @@ def _display_name(item: dict[str, object], name_map: dict[str, str]) -> str:
     return str(item.get("name") or name_map.get(sym, ""))
 
 
-def _render_action_table(actions: list[dict[str, object]], name_map: dict[str, str]) -> str:
-    """渲染 12 只标的的每日动作表。"""
+def _opt_float(d: dict[str, object], key: str) -> float | None:
+    """可选数值：缺失或非法返回 None（用于兼容旧信号文件）。"""
+    value = d.get(key)
+    if value is None:
+        return None
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def _pnl_class(value: float) -> str:
+    return "positive" if value > 0 else ("negative" if value < 0 else "text-muted")
+
+
+def _render_action_table(
+    actions: list[dict[str, object]],
+    name_map: dict[str, str],
+    holdings: list[Holding],
+    capital: float,
+) -> str:
+    """渲染交易池标的的每日动作表（支持点击表头排序）。"""
     if not actions:
         return '<div class="empty-state"><p>暂无信号，点击下方按钮运行分析</p></div>'
+
+    held_by_symbol = {h.symbol: h for h in holdings}
     rows = ""
     for a in actions:
         sym = str(a.get("symbol", ""))
         name = _display_name(a, name_map)
         name_cell = f"{name}<br><span class='text-muted'>{sym}</span>" if name else sym
+
         code = str(a.get("action", "none"))
         badge = _ACTION_BADGE.get(code, "status-none")
-        qty = int(_f(a, "quantity"))
-        qty_cell = str(qty) if qty > 0 else "-"
+        suggest_qty = int(_f(a, "quantity"))
+        suggest_html = f"{suggest_qty} 股" if suggest_qty > 0 else ""
+
+        price = _f(a, "price")
+        stop = _f(a, "stop_price")
+        stop_cell = f"{stop:.2f}" if stop > 0 else "-"
+
+        holding = held_by_symbol.get(sym)
+        held_qty = holding.quantity if holding else 0
+        if holding is not None:
+            cost = holding.avg_cost or holding.entry_price
+            pnl = (price - cost) * held_qty
+            pnl_pct = price / cost - 1.0 if cost > 0 else 0.0
+            weight = held_qty * price / capital if capital > 0 else 0.0
+            cost_cell = f"{cost:.2f}"
+            pnl_cell = f'<span class="{_pnl_class(pnl)}">{pnl:+,.0f}（{pnl_pct:+.1%}）</span>'
+            weight_cell = f"{weight:.1%}"
+            held_cell = str(held_qty)
+        else:
+            cost = 0.0
+            pnl = 0.0
+            weight = 0.0
+            cost_cell = "-"
+            pnl_cell = "-"
+            weight_cell = "-"
+            held_cell = "-"
+
+        potential = _opt_float(a, "potential")
+        if potential is None:
+            potential_cell = "-"
+            potential_sort = -1.0
+        else:
+            potential_cell = f"{potential:.1f}"
+            potential_sort = potential
+
         rows += f"""<tr>
-  <td><a href="/signal/detail/{sym}">{name_cell}</a></td>
-  <td>{a.get("state", "")}</td>
-  <td><span class="status-badge {badge}">{_ACTION_CN.get(code, code)}</span></td>
-  <td>{qty_cell}</td>
-  <td>{_f(a, "price"):.2f}</td>
-  <td>{_f(a, "stop_price"):.2f}</td>
-  <td class="text-sm">{a.get("reason", "")}</td>
+  <td data-key="symbol" data-v="{name or sym}">
+    <a href="/signal/detail/{sym}">{name_cell}</a></td>
+  <td data-key="state" data-v="{a.get("state", "")}">{a.get("state", "")}</td>
+  <td data-key="action" data-type="num" data-v="{_ACTION_SORT.get(code, 9)}">
+    <span class="status-badge {badge}">{_ACTION_CN.get(code, code)}</span>
+    <div class="text-muted">{suggest_html}</div></td>
+  <td data-key="held" data-type="num" data-v="{held_qty}">{held_cell}</td>
+  <td data-key="cost" data-type="num" data-v="{cost}">{cost_cell}</td>
+  <td data-key="price" data-type="num" data-v="{price}">{price:.2f}</td>
+  <td data-key="pnl" data-type="num" data-v="{pnl}">{pnl_cell}</td>
+  <td data-key="weight" data-type="num" data-v="{weight}">{weight_cell}</td>
+  <td data-key="stop" data-type="num" data-v="{stop}">{stop_cell}</td>
+  <td data-key="potential" data-type="num" data-v="{potential_sort}">{potential_cell}</td>
+  <td data-key="reason" data-v="{a.get("reason", "")}" class="text-sm">
+    {a.get("reason", "")}</td>
   <td><a href="/signal/detail/{sym}" class="detail-link">详情 →</a></td>
 </tr>"""
-    return f"""<table><thead><tr>
-  <th>标的</th><th>状态</th><th>建议</th><th>数量</th>
-  <th>参考价</th><th>止损价</th><th>理由</th><th>详情</th>
-</tr></thead><tbody>{rows}</tbody></table>"""
+    return f"""<div style="overflow-x:auto"><table data-sortable><thead><tr>
+  <th data-key="symbol">标的</th>
+  <th data-key="state">状态</th>
+  <th data-key="action" data-type="num">建议</th>
+  <th data-key="held" data-type="num">持仓</th>
+  <th data-key="cost" data-type="num">成本</th>
+  <th data-key="price" data-type="num">现价</th>
+  <th data-key="pnl" data-type="num">盈亏</th>
+  <th data-key="weight" data-type="num">仓位</th>
+  <th data-key="stop" data-type="num">止损</th>
+  <th data-key="potential" data-type="num">潜力分</th>
+  <th data-key="reason">理由</th>
+  <th>详情</th>
+</tr></thead><tbody>{rows}</tbody></table></div>"""
 
 
 def _render_portfolio_section(holdings: list[Holding], name_map: dict[str, str]) -> str:
@@ -208,6 +285,47 @@ def _render_history_table(items: list[dict[str, object]]) -> str:
 </tr></thead><tbody>{rows}</tbody></table>"""
 
 
+def _load_symbols() -> list[str]:
+    """读取交易池标的；配置缺失时用默认 12 只。"""
+    path = Path("signal/config.json")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        raw = data.get("symbols")
+        if isinstance(raw, list) and raw:
+            return [str(s) for s in raw]
+    except (json.JSONDecodeError, OSError):
+        pass
+    return list(SignalConfig().symbols)
+
+
+def _render_symbol_pool(symbols: list[str], name_map: dict[str, str]) -> str:
+    """渲染标的池管理（自选增删）。"""
+    chips = ""
+    for sym in symbols:
+        name = name_map.get(sym, "")
+        label = f"{name} <small>{sym}</small>" if name else sym
+        chips += (
+            f'<span class="symbol-chip">{label}'
+            f'<button class="chip-del" title="从标的池删除" '
+            f"onclick=\"removeWatchSymbol('{sym}')\">×</button></span>"
+        )
+    if not chips:
+        chips = '<span class="text-muted">暂无标的</span>'
+
+    return f"""<div class="card">
+  <div class="section-header"><span class="icon">⭐</span><h3>标的池管理（自选）</h3></div>
+  <p class="text-muted" style="margin-bottom:0.6rem">
+    加入后会参与每日趋势分析；本地缺少数据时自动下载。</p>
+  <div style="display:flex;gap:0.6rem;align-items:end;max-width:520px">
+    <div style="flex:1"><label>新增标的代码</label>
+      <input id="watch-symbol" placeholder="6 位代码，如 600519 或 518880"></div>
+    <button id="watch-add-btn" onclick="addWatchSymbol()">添加</button>
+  </div>
+  <div id="watch-result"></div>
+  <div class="symbol-chips">{chips}</div>
+</div>"""
+
+
 def _build_signal_page(
     signal_data: dict[str, object] | None,
     holdings: list[Holding],
@@ -224,8 +342,12 @@ def _build_signal_page(
         actions = raw_actions if isinstance(raw_actions, list) else []
         data_date = str(signal_data.get("data_date", ""))
 
+    symbols = _load_symbols()
+    capital = _f(signal_data, "capital", 100_000.0) if signal_data else 100_000.0
+
     # 收集所有代码，批量获取中文名
     all_codes: list[str] = [str(a.get("symbol", "")) for a in actions]
+    all_codes.extend(symbols)
     for hh in holdings:
         all_codes.append(getattr(hh, "symbol", ""))
     name_map = _get_stock_names_batch(all_codes)
@@ -242,6 +364,18 @@ def _build_signal_page(
 .status-hold {{ background:#eff6ff; color:#2563eb; }}
 .status-none {{ background:#f3f4f6; color:#6b7280; }}
 .detail-link {{ font-size:0.82rem; white-space:nowrap; }}
+.symbol-chips {{ display:flex; flex-wrap:wrap; gap:0.45rem; margin-top:0.75rem; }}
+.symbol-chip {{ display:inline-flex; align-items:center; gap:0.35rem;
+  background:#f1f5f9; border:1px solid #e2e8f0; border-radius:20px;
+  padding:0.25rem 0.5rem 0.25rem 0.75rem; font-size:0.82rem; color:#334155; }}
+.symbol-chip small {{ color:#94a3b8; }}
+.chip-del {{ background:none; border:none; box-shadow:none; padding:0 0.2rem;
+  color:#94a3b8; font-size:0.95rem; cursor:pointer; }}
+.chip-del:hover {{ color:#dc2626; background:transparent; box-shadow:none; }}
+th.sortable {{ cursor:pointer; user-select:none; white-space:nowrap; }}
+th.sortable::after {{ content:' ↕'; color:#cbd5e1; font-size:0.7rem; }}
+th[data-dir=asc]::after {{ content:' ↑'; color:#2563eb; }}
+th[data-dir=desc]::after {{ content:' ↓'; color:#2563eb; }}
 </style>
 {regime_card}
 
@@ -252,9 +386,13 @@ def _build_signal_page(
 {date_hint}
 <div id="run-status"></div>
 
+{_render_symbol_pool(symbols, name_map)}
+
 <div class="card">
   <div class="section-header"><span class="icon">📈</span><h3>今日操作建议</h3></div>
-  {_render_action_table(actions, name_map)}
+  <p class="text-muted" style="margin-bottom:0.6rem">
+    点击表头可排序：盈亏、仓位、成本、现价、潜力分等。</p>
+  {_render_action_table(actions, name_map, holdings, capital)}
 </div>
 
 {_render_portfolio_section(holdings, name_map)}
@@ -271,6 +409,9 @@ def _build_signal_page(
     <li>买入/加仓/减仓/清仓后，在「持仓管理」中同步真实持仓</li>
     <li>建仓最多 5 只，单笔风险 0.5%，止损价以表格为准</li>
     <li>熊市只管理持仓、不建新仓；无信号时耐心等待</li>
+    <li><b>潜力分</b>：综合趋势、突破、量能、动量的 0~100 分，越高表示当前形态越强，
+      仅用于排序参考，不是收益保证</li>
+    <li>点击表头可按盈亏、仓位、成本、现价、潜力分等排序；再次点击切换升/降序</li>
   </ol>
 </div>
 
@@ -312,6 +453,67 @@ function removeHolding(sym) {{
     .then(function(r) {{ return r.json(); }})
     .then(function(data) {{ if (data.ok) {{ location.reload(); }} }});
 }}
+
+function addWatchSymbol() {{
+  var input = document.getElementById('watch-symbol');
+  var btn = document.getElementById('watch-add-btn');
+  var st = document.getElementById('watch-result');
+  var sym = (input.value || '').trim();
+  if (!sym) {{ st.innerHTML = '<div class="alert alert-error">请输入标的代码</div>'; return; }}
+  btn.disabled = true; btn.textContent = '添加中...';
+  st.innerHTML = '<div class="alert alert-info">正在下载数据并加入标的池，可能需要十几秒...</div>';
+  fetch('/api/signal/symbols/add?symbol=' + encodeURIComponent(sym), {{method:'POST'}})
+    .then(function(r) {{ return r.json(); }})
+    .then(function(data) {{
+      if (data.ok) {{ location.reload(); }}
+      else {{
+        st.innerHTML = '<div class="alert alert-error">' + (data.error || '添加失败') + '</div>';
+        btn.disabled = false; btn.textContent = '添加';
+      }}
+    }}).catch(function() {{
+      st.innerHTML = '<div class="alert alert-error">网络错误</div>';
+      btn.disabled = false; btn.textContent = '添加';
+    }});
+}}
+
+function removeWatchSymbol(sym) {{
+  if (!confirm('确定从标的池移除 ' + sym + ' 吗？')) return;
+  fetch('/api/signal/symbols/remove?symbol=' + encodeURIComponent(sym), {{method:'POST'}})
+    .then(function(r) {{ return r.json(); }})
+    .then(function(data) {{
+      if (data.ok) {{ location.reload(); }} else {{ alert(data.error || '删除失败'); }}
+    }}).catch(function() {{ alert('网络错误'); }});
+}}
+
+function initSortableTables() {{
+  document.querySelectorAll('table[data-sortable] th[data-key]').forEach(function(th) {{
+    th.classList.add('sortable');
+    th.addEventListener('click', function() {{
+      var table = th.closest('table');
+      var tbody = table.tBodies[0];
+      var key = th.getAttribute('data-key');
+      var numeric = th.getAttribute('data-type') === 'num';
+      var asc = th.getAttribute('data-dir') !== 'asc';
+      table.querySelectorAll('th[data-key]').forEach(function(h) {{
+        if (h !== th) h.removeAttribute('data-dir');
+      }});
+      th.setAttribute('data-dir', asc ? 'asc' : 'desc');
+      var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr'));
+      rows.sort(function(a, b) {{
+        var ac = a.querySelector('[data-key="' + key + '"]');
+        var bc = b.querySelector('[data-key="' + key + '"]');
+        var av = ac ? (ac.getAttribute('data-v') || '') : '';
+        var bv = bc ? (bc.getAttribute('data-v') || '') : '';
+        var cmp;
+        if (numeric) {{ cmp = (parseFloat(av) || 0) - (parseFloat(bv) || 0); }}
+        else {{ cmp = av.localeCompare(bv, 'zh-Hans-CN'); }}
+        return asc ? cmp : -cmp;
+      }});
+      rows.forEach(function(r) {{ tbody.appendChild(r); }});
+    }});
+  }});
+}}
+document.addEventListener('DOMContentLoaded', initSortableTables);
 </script>
 {_SEARCH_SELECT_JS}
 {_PAGE_FOOTER}"""
@@ -518,6 +720,58 @@ def _run_signal_sync() -> None:
     """同步运行信号分析（在线程池中执行）。"""
     svc = SignalService()
     svc.daily()
+
+
+def _refresh_after_change(svc: SignalService, prefix: str) -> str:
+    """标的池变更后刷新今日报告；失败不影响变更本身。"""
+    try:
+        svc.daily()
+    except Exception as exc:  # noqa: BLE001 — 变更已成功，报告失败只提示
+        return f"{prefix}，但今日报告刷新失败：{exc}；请点击「运行信号分析」"
+    return f"{prefix}，今日信号已刷新"
+
+
+def _add_symbol_sync(symbol: str) -> str:
+    svc = SignalService()
+    sym = svc.add_symbol(symbol)
+    return _refresh_after_change(svc, f"已加入 {sym}")
+
+
+def _remove_symbol_sync(symbol: str) -> str:
+    svc = SignalService()
+    sym = svc.remove_symbol(symbol)
+    return _refresh_after_change(svc, f"已移除 {sym}")
+
+
+@router.post("/api/signal/symbols/add")
+async def api_symbol_add(request: Request) -> JSONResponse:
+    """把新标的加入交易池，缺数据时自动下载。"""
+    return await _run_pool_change(_add_symbol_sync, request.query_params.get("symbol", ""))
+
+
+@router.post("/api/signal/symbols/remove")
+async def api_symbol_remove(request: Request) -> JSONResponse:
+    """从交易池移除标的（有持仓时拒绝）。"""
+    return await _run_pool_change(_remove_symbol_sync, request.query_params.get("symbol", ""))
+
+
+async def _run_pool_change(action: Callable[[str], str], symbol: str) -> JSONResponse:
+    """执行标的池增删，串行避免与分析任务冲突。"""
+    global _running
+    symbol = symbol.strip()
+    if not symbol:
+        return JSONResponse({"ok": False, "error": "缺少标的代码"})
+    if _running:
+        return JSONResponse({"ok": False, "error": "有任务正在运行，请稍候再试"})
+    _running = True
+    try:
+        loop = asyncio.get_event_loop()
+        message = await loop.run_in_executor(None, action, symbol)
+        return JSONResponse({"ok": True, "message": message})
+    except Exception as exc:  # noqa: BLE001 — 统一返回前端展示
+        return JSONResponse({"ok": False, "error": str(exc)})
+    finally:
+        _running = False
 
 
 @router.post("/api/signal/portfolio/add")

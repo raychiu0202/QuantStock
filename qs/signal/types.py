@@ -50,6 +50,7 @@ class SymbolAction:
     reason: str
     score: float = 0.0
     volume_ratio: float = 0.0
+    potential: float = 0.0
 
 
 @dataclass(frozen=True)

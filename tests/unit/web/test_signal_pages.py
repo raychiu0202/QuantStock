@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from qs.signal.detail import Condition, SymbolDetail
+from qs.signal.types import Holding
 from qs.strategy.builtin.trend_follow import TrendAnalyzer
 from qs.web.app import app
 from qs.web.kline import render_kline_svg
@@ -14,6 +15,7 @@ from qs.web.signal_pages import (
     _build_detail_error,
     _build_detail_page,
     _render_action_table,
+    _render_symbol_pool,
 )
 
 
@@ -65,20 +67,69 @@ class TestActionTable:
                 "price": 13.95,
                 "stop_price": 12.9,
                 "reason": "放量突破",
+                "potential": 68.5,
             }
         ]
-        html = _render_action_table(actions, {})
+        html = _render_action_table(actions, {}, [], 100_000.0)
         assert "黄金ETF华安" in html
         assert "/signal/detail/518880" in html
         assert "详情" in html
         assert "建仓买入" in html
+        assert "68.5" in html
 
     def test_falls_back_to_name_map(self) -> None:
         actions: list[dict[str, object]] = [
             {"symbol": "518880", "action": "none", "reason": "等待"}
         ]
-        html = _render_action_table(actions, {"518880": "黄金ETF华安"})
+        html = _render_action_table(actions, {"518880": "黄金ETF华安"}, [], 100_000.0)
         assert "黄金ETF华安" in html
+
+    def test_sortable_attributes(self) -> None:
+        actions: list[dict[str, object]] = [
+            {"symbol": "518880", "action": "none", "reason": "等待", "potential": 55.0}
+        ]
+        html = _render_action_table(actions, {}, [], 100_000.0)
+        assert "data-sortable" in html
+        assert 'data-key="potential"' in html
+        assert 'data-type="num"' in html
+
+    def test_shows_holding_pnl_and_weight(self) -> None:
+        actions: list[dict[str, object]] = [
+            {"symbol": "518880", "action": "hold", "price": 11.0, "reason": "持有"}
+        ]
+        holding = Holding(symbol="518880", entry_price=10.0, quantity=1000, entry_date="2026-01-05")
+        html = _render_action_table(actions, {}, [holding], 100_000.0)
+        assert "+1,000" in html
+        assert "11.0%" in html
+
+
+class TestSymbolPool:
+    def test_renders_chips_with_remove(self) -> None:
+        html = _render_symbol_pool(["518880"], {"518880": "黄金ETF华安"})
+        assert "黄金ETF华安" in html
+        assert "removeWatchSymbol('518880')" in html
+        assert "watch-symbol" in html
+
+
+class TestSymbolApi:
+    def test_add_symbol_route(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            "qs.web.signal_pages._add_symbol_sync", lambda symbol: f"已加入 {symbol}"
+        )
+        client = TestClient(app)
+        response = client.post("/api/signal/symbols/add?symbol=600519")
+        assert response.status_code == 200
+        assert response.json() == {"ok": True, "message": "已加入 600519"}
+
+    def test_remove_symbol_route_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def boom(symbol: str) -> str:
+            raise ValueError("还有持仓")
+
+        monkeypatch.setattr("qs.web.signal_pages._remove_symbol_sync", boom)
+        client = TestClient(app)
+        response = client.post("/api/signal/symbols/remove?symbol=600519")
+        assert response.status_code == 200
+        assert response.json() == {"ok": False, "error": "还有持仓"}
 
 
 class TestKline:
